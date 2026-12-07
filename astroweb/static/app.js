@@ -828,7 +828,7 @@ async function updateGaiaDepth(){
   try{
     const report=await api('/api/admin/objects/'+encodeURIComponent(state.selected.id)+'/gaia-depth?fill='+$('parameters-form').elements.gaia_fill.value);
     if(token!==gaiaDepthRequest)return;
-    el.textContent=report.matched+' '+t('gaiaDepthReady')+(report.estimated?' · '+report.estimated+' '+t('gaiaEstimated'):'')+' · '+Math.round(report.min_pc*3.26156)+'–'+Math.round(report.max_pc*3.26156)+' '+t('lightYears');
+    el.textContent=(report.source?report.source+' · ':'')+report.matched+' '+t('gaiaDepthReady')+(report.estimated?' · '+report.estimated+' '+t('gaiaEstimated'):'')+' · '+Math.round(report.min_pc*3.26156)+'–'+Math.round(report.max_pc*3.26156)+' '+t('lightYears');
   }catch(e){if(token===gaiaDepthRequest)el.textContent=errorText(e);}
 }
 $('parameters-form').elements.method.addEventListener('change',updateGaiaDepth);
@@ -886,7 +886,7 @@ function renderChoice(){
   const text=$('render-button').querySelector('[data-i18n]');
   text.dataset.i18n=firstFilm?'createFilm':'rerender';text.textContent=t(text.dataset.i18n);
   const g=state.selected?.gaia||{};
-  $('gaia-status').textContent=g.status&&!state.selected?.capture_kind?t('gaia_'+g.status)+(g.matches?' · '+g.matches+' '+t('gaiaStars')+' · '+g.median_arcsec+'″':''):'';
+  $('gaia-status').textContent=g.status&&!state.selected?.capture_kind?t('gaia_'+g.status)+(g.catalogue?' · Gaia '+g.catalogue:'')+(g.matches?' · '+g.matches+' '+t('gaiaStars')+' · '+g.median_arcsec+'″':''):'';
   $('gaia-retry').hidden=['pending','running','solved','not_applicable'].includes(g.status);
   const choice=state.selected?.render?.choice;$('render-choice').textContent=choice?`${t('starLayer')}: ${choice.source} · ${t('blending')}: ${choice.blend} · MAE ${(choice.mae*100).toFixed(2)}%`:'';}
 $('gaia-retry').addEventListener('click',async()=>{
@@ -1470,7 +1470,7 @@ function reviewVersion(){
   ];
   for(const [key,value] of items)fact(details,t(key),value);
   if(v.render?.gaia){
-    fact(details,'Gaia DR3',v.render.gaia.matched+' · '+t('gaiaDepthReady'));
+    fact(details,v.render.gaia.source||'Gaia',v.render.gaia.matched+' · '+t('gaiaDepthReady'));
     fact(details,t('gaiaFill'),t(p.gaia_fill==='local'?'gaiaFillLocal':'gaiaFillBackground'));
     if(v.render.gaia.estimated)fact(details,t('gaiaEstimated'),v.render.gaia.estimated);
   }

@@ -280,7 +280,7 @@ function updateReadouts(){
     $('obs-open').href='/viewer/'+encodeURIComponent(selected.id);
   }else if(mode==='space'){
     const star=selectedStar;
-    readouts([[number((star?.distance_pc||data.reference_pc)*3.2615638)+' '+t('lightYears'),star?'Gaia DR3 '+star.id+' · ± '+number(star.error_pc*3.2615638)+' '+t('lightYears'):t('obs_median_distance')],
+    readouts([[number((star?.distance_pc||data.reference_pc)*3.2615638)+' '+t('lightYears'),star?(data.source||'Gaia')+' · '+star.id+' · ± '+number(star.error_pc*3.2615638)+' '+t('lightYears'):t('obs_median_distance')],
       [data.measured_count+' '+t('gaiaStars'),t('obs_distance_layers')+' · '+number(zoom)+'×']]);
   }else if(mode==='cosmic'){
     const remaining=data.lookback_years*(1-progress);

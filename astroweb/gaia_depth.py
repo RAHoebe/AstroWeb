@@ -1,6 +1,5 @@
-"""Gaia DR3 distance-driven stellar sprites. Camera travel remains artistic."""
+"""Gaia distance-driven stellar sprites. Camera travel remains artistic."""
 import hashlib
-import io
 import json
 import warnings
 from datetime import datetime
@@ -10,11 +9,10 @@ import cv2
 import numpy as np
 import requests
 from astropy.coordinates import SkyCoord
-from astropy.table import Table
 from astropy.time import Time
 from scipy.spatial import cKDTree, Delaunay, QhullError
 
-from . import external_http
+from . import gaia_catalogue
 from .discovery import project
 from .journey import geometry
 from .store import now
@@ -24,36 +22,28 @@ def catalogue(store, field):
     sky = SkyCoord(*np.asarray(field["corners"]).T, unit="deg")
     center = SkyCoord(sky.cartesian.mean(), frame="icrs")
     radius = float(center.separation(sky).max().deg) + .01
-    key = "gaia-depth-dr3-v1:" + hashlib.sha256(json.dumps(field, sort_keys=True).encode()).hexdigest()
+    signature = hashlib.sha256(json.dumps(field, sort_keys=True).encode()).hexdigest()
+    key = "gaia-depth-dr4-v1:" + signature
     cached = store.get("settings", key)
     if cached is not None:
-        return cached
+        return cached, gaia_catalogue.RELEASE
+    keys = ("ra", "dec", "ref_epoch", "pmra", "pmdec", "parallax", "parallax_error", "ruwe")
+    columns = ("source_id", *keys)
     query = (
-        "SELECT TOP 20000 source_id,ra,dec,ref_epoch,pmra,pmdec,parallax,parallax_error,ruwe "
-        "FROM gaiadr3.gaia_source WHERE "
+        f"SELECT TOP 20000 {','.join(columns)} FROM {gaia_catalogue.SOURCE_TABLE} WHERE "
         f"1=CONTAINS(POINT('ICRS',ra,dec),CIRCLE('ICRS',{center.ra.deg:.8f},{center.dec.deg:.8f},{radius:.7f})) "
         "AND phot_g_mean_mag<14"
     )
-    table = None
-    errors = []
-    for endpoint in ("https://gaia.aip.de/tap/sync","https://gea.esac.esa.int/tap-server/tap/sync"):
-        try:
-            response = external_http.get(endpoint,
-                params={"REQUEST": "doQuery", "LANG": "ADQL", "QUERY": query, "FORMAT": "votable"},
-                timeout=(5, 35))
-            response.raise_for_status()
-            table = Table.read(io.BytesIO(response.content), format="votable", use_names_over_ids=True)
-            break
-        except (requests.RequestException, ValueError, OSError) as error:
-            errors.append(error)
-    if table is None:
-        raise ValueError("gaia_depth_unavailable") from errors[-1]
+    try:
+        table = gaia_catalogue.select(query, columns, timeout=(5, 35))
+    except requests.ConnectionError as error:
+        legacy = store.get("settings", "gaia-depth-dr3-v1:" + signature)
+        if legacy is not None:
+            return legacy, "DR3"
+        raise ValueError("gaia_depth_unavailable") from error
     rows = []
     for row in table:
         try:
-            keys = ("ra", "dec", "ref_epoch", "pmra", "pmdec", "parallax", "parallax_error", "ruwe")
-            if any(np.ma.is_masked(row[k]) for k in keys):
-                continue
             item = {k: float(row[k]) for k in keys}
             if not all(np.isfinite(list(item.values()))) or item["parallax_error"] <= 0:
                 continue
@@ -66,14 +56,14 @@ def catalogue(store, field):
     if len(table) == 20000:
         raise ValueError("gaia_depth_large_field")
     store.put("settings", key, rows)
-    return rows
+    return rows, gaia_catalogue.RELEASE
 
 
 def prepare(store, record):
     field = geometry(store, record)
     if field.get("kind") not in {"gaia", "wcs"}:
         raise ValueError("gaia_depth_alignment")
-    rows = catalogue(store, field)
+    rows, release = catalogue(store, field)
     if not rows:
         raise ValueError("gaia_depth_no_stars")
     stamp = (record.get("observation") or {}).get("date_obs") or record.get("capture_date")
@@ -84,7 +74,7 @@ def prepare(store, record):
         pm_ra_cosdec=[r["pmra"] for r in rows]*u.mas/u.yr, pm_dec=[r["pmdec"] for r in rows]*u.mas/u.yr,
         distance=[1000/r["parallax"] for r in rows]*u.pc,
         radial_velocity=np.zeros(len(rows))*u.km/u.s,
-        obstime=Time([r["ref_epoch"] for r in rows], format="jyear"))
+        obstime=Time([r["ref_epoch"] for r in rows], format="jyear", scale="tcb"))
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", u.UnitsWarning)
         coords = coords.apply_space_motion(new_obstime=epoch)
@@ -96,7 +86,7 @@ def prepare(store, record):
     if not stars:
         raise ValueError("gaia_depth_no_stars")
     return {"stars": stars, "epoch": float(epoch.jyear), "checked_at": now(),
-            "source": "Gaia DR3 / ESA", "distance_method": "inverse parallax, SNR >= 10, RUWE < 1.4",
+            "source": f"Gaia {release} / ESA", "distance_method": "inverse parallax, SNR >= 10, RUWE < 1.4",
             "source_size": [record["width"], record["height"]]}
 
 

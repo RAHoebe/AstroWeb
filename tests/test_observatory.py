@@ -320,3 +320,44 @@ def test_collection_calendar_exposes_only_allowed_capture_dates(tmp_path,monkeyp
         with client.session_transaction() as s:s['admin']=True
         assert len(client.get('/api/calendar?month=2026-11').json['data']['events'])==2
     finally:app.extensions['jobs'].shutdown()
+
+
+
+def test_gaia_space_refresh_preserves_legacy_result_when_archive_is_down(tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from astroweb.observatory import Observatory
+
+    store = Store(tmp_path)
+    record = capture(store)
+    monkeypatch.delenv("ASTROWEB_OFFLINE", raising=False)
+    outcome = ["Gaia DR3 / ESA"]
+
+    def build(store, record, folder):
+        if not outcome:
+            raise ValueError("gaia_depth_unavailable")
+        return {"source": outcome[0]}
+
+    monkeypatch.setattr(stellar_space, "build", build)
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        service = Observatory(store, executor)
+        state = lambda: service.state("space", record, [record], None)
+        assert state()["status"] == "preparing"
+        executor.submit(lambda: None).result()
+        with store.connect() as db:
+            key, = db.execute("SELECT id FROM settings WHERE id LIKE 'observatory-v1:%'").fetchone()
+
+        def expire():
+            cached = store.get("settings", key)
+            store.put("settings", key, {**cached, "time": 0})
+
+        outcome.clear()
+        expire()
+        assert state()["data"]["source"] == "Gaia DR3 / ESA"
+        executor.submit(lambda: None).result()
+        assert state()["data"]["source"] == "Gaia DR3 / ESA"
+
+        outcome.append("Gaia DR4 / ESA")
+        expire()
+        state()
+        executor.submit(lambda: None).result()
+        assert state()["data"]["source"] == "Gaia DR4 / ESA"

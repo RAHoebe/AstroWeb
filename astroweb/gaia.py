@@ -1,5 +1,4 @@
-"""Match a raster star layer to Gaia DR3 in a cone near its pointing coordinates."""
-import io
+"""Match a raster star layer to Gaia in a cone near its pointing coordinates."""
 import itertools
 import logging
 import math
@@ -10,9 +9,8 @@ import astropy.units as u
 import cv2
 import numpy as np
 import requests
-from . import external_http
+from . import external_http, gaia_catalogue
 from astropy.coordinates import SkyCoord
-from astropy.table import Table
 from astropy.wcs.utils import fit_wcs_from_points
 from scipy.spatial import cKDTree
 
@@ -139,30 +137,27 @@ def fit_field(pixels, catalog, center, width, height, scales, *, registration=No
 
 
 def catalog_stars(store, ra, dec, radius, *, timeout=(5,35)):
-    key = f"gaia-dr3:{ra:.6f}:{dec:.6f}:{radius:.4f}"
+    suffix = f"{ra:.6f}:{dec:.6f}:{radius:.4f}"
+    key = "gaia-dr4:" + suffix
     cached = store.get("settings", key)
     if cached is not None:
-        return np.asarray(cached).reshape(-1, 3)
-    query = (f"SELECT TOP 10000 ra,dec,phot_g_mean_mag FROM gaiadr3.gaia_source WHERE "
+        return np.asarray(cached).reshape(-1, 3), gaia_catalogue.RELEASE
+    columns = ("ra", "dec", "phot_g_mean_mag")
+    query = (f"SELECT TOP 10000 {','.join(columns)} FROM {gaia_catalogue.SOURCE_TABLE} WHERE "
              f"1=CONTAINS(POINT('ICRS',ra,dec),CIRCLE('ICRS',{ra:.7f},{dec:.7f},{radius:.6f})) "
              "AND phot_g_mean_mag<14 ORDER BY phot_g_mean_mag")
-    errors = []
-    for endpoint in ("https://gaia.aip.de/tap/sync", "https://gea.esac.esa.int/tap-server/tap/sync"):
-        try:
-            response = external_http.get(endpoint, params={"REQUEST":"doQuery","LANG":"ADQL",
-                                        "QUERY":query, "FORMAT":"votable"}, timeout=timeout)
-            response.raise_for_status()
-            table = Table.read(io.BytesIO(response.content), format="votable", use_names_over_ids=True)
-            values = np.asarray(np.column_stack([np.ma.filled(table[k], np.nan)
-                                for k in ("ra","dec","phot_g_mean_mag")]), dtype=float)
-            values = values[np.isfinite(values).all(axis=1)]
-            values = values[values[:, 2].argsort()]
-        except (requests.RequestException, ValueError, KeyError, ET.ParseError, OSError) as error:
-            errors.append(error)
-            continue
-        store.put("settings", key, values.tolist())
-        return values
-    raise requests.ConnectionError("Gaia alignment catalogues unavailable") from errors[-1]
+    try:
+        table = gaia_catalogue.select(query, columns, timeout=timeout)
+    except requests.ConnectionError:
+        legacy = store.get("settings", "gaia-dr3:" + suffix)
+        if legacy is not None:
+            return np.asarray(legacy).reshape(-1, 3), "DR3"
+        raise
+    values = np.asarray([[row[k] for k in columns] for row in table],dtype=float).reshape(-1,3)
+    values = values[np.isfinite(values).all(axis=1)]
+    values = values[values[:, 2].argsort()]
+    store.put("settings", key, values.tolist())
+    return values, gaia_catalogue.RELEASE
 
 
 def pointing(record):
@@ -185,27 +180,27 @@ def pointing(record):
 def solve(store, record, *, timeout=(5,35)):
     result = {"status":"no_match", "digest":record["sha256"]["final"], "checked_at":now()}
     from .journey import SOLUTIONS
-    if result["digest"] in SOLUTIONS:
-        return {**result, **SOLUTIONS[result["digest"]], "status":"solved"}
+    previous = SOLUTIONS.get(result["digest"])
+    fallback = {**result, **previous, "status":"solved", "catalogue":"DR3"} if previous else None
     points = image_stars(store.path(record["assets"]["stars"]))
     if len(points) < 50 and record["assets"].get("stars_laid"):
         points = image_stars(store.path(record["assets"]["stars_laid"]))
     if len(points) < 50:
-        return result
+        return fallback or result
     try:
         center = pointing(record)
         if center is None:
-            return {**result, "status":"no_pointing"}
+            return fallback or {**result, "status":"no_pointing"}
         header = (record.get("observation") or {}).get("header", {})
         focal, pitch = float(header.get("FOCALLEN") or 0), float(header.get("XPIXSZ") or 0)
         scale = 206.265*pitch/focal if focal>0 and pitch>0 else None
         diagonal = math.hypot(record["width"],record["height"])
         radius = np.clip(diagonal*scale/7200*1.25,.15,8) if scale else 1.5
         bounds = (scale/3, scale*3) if scale else (.08, 35)
-        catalog = catalog_stars(store, *center, radius, timeout=timeout)
+        catalog, release = catalog_stars(store, *center, radius, timeout=timeout)
     except (requests.RequestException, ValueError, KeyError, ET.ParseError, OSError):
         logging.warning("Gaia catalog or name lookup unavailable for %s", record["id"], exc_info=True)
-        return {**result, "status":"unavailable"}
+        return fallback or {**result, "status":"unavailable"}
     width, height = record["width"], record["height"]
     fit = None
     if record.get("fits"):
@@ -215,4 +210,4 @@ def solve(store, record, *, timeout=(5,35)):
             fit = fit_field(points, catalog, center, width, height, bounds, registration=registration)
     if fit is None:
         fit = fit_field(points, catalog, center, width, height, bounds)
-    return {**result, **fit, "status":"solved"} if fit else result
+    return {**result, **fit, "status":"solved", "catalogue":release} if fit else fallback or result

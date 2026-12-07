@@ -2,6 +2,7 @@
 import hashlib
 import json
 import logging
+import os
 import re
 import threading
 import time
@@ -83,9 +84,9 @@ class Observatory:
         with self.lock:
             # A retry must stay pending until the new preparation finishes,
             # rather than redisplaying its previous error or partial result.
-            if key in self.pending:
-                return dict(status="preparing")
             cached = self.store.get("settings","observatory-v1:"+key)
+            if key in self.pending and (retry or not self.pending[key]):
+                return dict(status="preparing")
             if cached and cached.get("token") and not retry:
                 folder = self.store.path("observatory/"+cached["token"])
                 if (folder/"result.json").is_file():
@@ -99,6 +100,11 @@ class Observatory:
                             data['events']=[{**identity(r),'date':capture_date(r),'day':capture_date(r)[:10],
                                              'time':(r.get('observation') or {}).get('date_obs') if not (r.get('observation') or {}).get('date_only') else None,
                                              'poster':f"/media/{r['id']}/poster"+('?rotation=90' if r['width']>r['height'] else '')} for r in records if capture_date(r) and capture_date(r).startswith(month)]
+                        if (mode == "space" and str(data.get("source","")).startswith("Gaia DR3")
+                                and os.environ.get("ASTROWEB_OFFLINE") != "1"
+                                and time.time()-cached.get("time",0) >= 3600
+                                and key not in self.pending and len(self.pending) < 4):
+                            self.schedule(key, mode, record, selected, month, private, keep_previous=True)
                         return dict(status="ready",data=data)
                     except (OSError,ValueError,KeyError,TypeError):
                         logging.warning("Rebuilding incomplete exploration cache %s",cached["token"])
@@ -108,10 +114,14 @@ class Observatory:
                     return dict(status='error',error=cached['error'])
             if len(self.pending)>=4:
                 return dict(status="busy")
-            future = self.executor.submit(self.build,key,mode,record,selected,month,private)
-            self.pending[key] = future
-            future.add_done_callback(lambda f:self.finished(key))
+            if key not in self.pending:
+                self.schedule(key, mode, record, selected, month, private)
         return dict(status="preparing")
+
+    def schedule(self, key, mode, record, selected, month, private, keep_previous=False):
+        future = self.executor.submit(self.build,key,mode,record,selected,month,private,keep_previous)
+        self.pending[key] = keep_previous
+        future.add_done_callback(lambda f:self.finished(key))
 
     def finished(self, key):
         with self.lock:
@@ -127,7 +137,7 @@ class Observatory:
             return f"/media/observatory/{token}/{value}"
         return value
 
-    def build(self, key, mode, record, selected, month, private):
+    def build(self, key, mode, record, selected, month, private, keep_previous=False):
         token = uuid.uuid4().hex
         folder = self.store.path("observatory/"+token);folder.mkdir(parents=True)
         try:
@@ -144,7 +154,11 @@ class Observatory:
         except Exception as exc:
             logging.exception("Observatory %s unavailable for %s",mode,record['id'] if record else 'collection')
             error = str(exc) if str(exc).startswith(("observatory_","gaia_depth_")) else "observatory_failed"
-            self.store.put("settings","observatory-v1:"+key,dict(error=error,time=time.time()))
+            previous = self.store.get("settings","observatory-v1:"+key, {})
+            if keep_previous and previous.get("token"):
+                self.store.put("settings","observatory-v1:"+key,{**previous,"time":time.time()})
+            else:
+                self.store.put("settings","observatory-v1:"+key,dict(error=error,time=time.time()))
             # Only remove files created by this failed, unique cache job.
             for path in folder.iterdir():
                 if path.is_file():path.unlink(missing_ok=True)

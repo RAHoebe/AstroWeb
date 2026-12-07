@@ -55,40 +55,42 @@ def test_gaia_h264_entry_point_records_provenance(tmp_path):
 def test_epoch_propagation_and_ids_are_preserved(monkeypatch):
     import astroweb.gaia_depth as gd
     monkeypatch.setattr(gd,"geometry",lambda *_:{"kind":"gaia","corners":[]})
-    monkeypatch.setattr(gd,"catalogue",lambda *_:[{"source_id":"1234567890123456789","ra":10,"dec":30,
-        "pmra":1000,"pmdec":0,"ref_epoch":2016,"parallax":10,"parallax_error":.1,"ruwe":1}])
+    monkeypatch.setattr(gd,"catalogue",lambda *_:([{"source_id":"1234567890123456789","ra":10,"dec":30,
+        "pmra":1000,"pmdec":0,"ref_epoch":2017.5,"parallax":10,"parallax_error":.1,"ruwe":1}],"DR4"))
     def projected(store,record,coords):
-        assert coords.ra.deg[0] > 10.003
+        assert coords.ra.deg[0] == pytest.approx(10 + 8.5 / (3600 * np.cos(np.deg2rad(30))), abs=1e-6)
         return "gaia",np.array([[.5,.5]])
     monkeypatch.setattr(gd,"project",projected)
     d=prepare(None,{"observation":{"date_obs":"2026-01-01T00:00:00Z"},"width":240,"height":160})
     assert d["stars"][0]["source_id"]=="1234567890123456789"
-    assert d["stars"][0]["distance_pc"]==100
+    assert d["stars"][0]["distance_pc"]==100 and d["source"]=="Gaia DR4 / ESA"
 
 
 def test_catalogue_uses_esa_fallback_and_keeps_the_cache(tmp_path,monkeypatch):
     import io
     import requests
     from astropy.table import Table
-    from astroweb import gaia_depth
+    from astroweb import gaia_catalogue, gaia_depth
     from astroweb.store import Store
-    table=Table(rows=[(1234567890123456789,10.,30.,2016.,0.,0.,10.,.1,1.)],
+    table=Table(rows=[(1234567890123456789,10.,30.,2017.5,0.,0.,10.,.1,1.)],
                 names=['source_id','ra','dec','ref_epoch','pmra','pmdec','parallax','parallax_error','ruwe'])
-    stream=io.BytesIO();table.write(stream,format='votable')
+    stream=io.StringIO();table.write(stream,format='ascii.csv')
     calls=[]
     class Reply:
-        content=stream.getvalue()
+        content=stream.getvalue().encode()
         def raise_for_status(self):pass
     def get(url,**kwargs):
         calls.append(url)
-        if 'aip.de' in url:raise requests.HTTPError('temporary mirror failure')
+        if url != gaia_catalogue.ENDPOINTS[-1]:raise requests.HTTPError('temporary mirror failure')
         return Reply()
-    monkeypatch.setattr(gaia_depth.external_http,'get',get)
+    monkeypatch.setattr(gaia_catalogue.external_http,'post',get)
+    monkeypatch.setattr(gaia_catalogue.external_http,'get',get)
     store=Store(tmp_path);field={'corners':[[9.9,29.9],[10.1,29.9],[10.1,30.1],[9.9,30.1]]}
-    rows=gaia_depth.catalogue(store,field)
+    rows,release=gaia_depth.catalogue(store,field)
+    assert release=="DR4"
     assert rows[0]['source_id']=='1234567890123456789'
-    assert gaia_depth.catalogue(store,field)==rows
-    assert len(calls)==2 and calls[1].startswith('https://gea.esac.esa.int/')
+    assert gaia_depth.catalogue(store,field)==(rows,release)
+    assert calls == list(gaia_catalogue.ENDPOINTS)
 
 
 def test_studio_preview_and_queue_use_gaia_method(tmp_path, monkeypatch):
