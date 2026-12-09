@@ -926,4 +926,6 @@ def create_app(data_dir=None, testing=False):
 
     from .observatory import register as register_observatory
     register_observatory(app,store,queue,get_object)
+    from .explorer import register as register_explorer
+    register_explorer(app,store,get_object)
     return app

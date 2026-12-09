@@ -133,7 +133,7 @@ async function loadViewer(){
   try{object=await api('/api/objects/'+location.pathname.split('/').pop());}
   catch(e){$('viewer-title').textContent=errorText(e);return;}
   state.current=object;
-  for(const name of ['mosaic','space','cosmic','solar'])$('exploration-'+name).hidden=!object.explorations?.[name];
+  for(const name of ['mosaic','space','cosmic','solar','explorer'])$('exploration-'+name).hidden=!object.explorations?.[name];
   if(object.alignment_pending)watchViewerAlignment(object.id);
   $('hubble-tab').hidden=!object.hubble_available;
   if(object.body){
@@ -182,14 +182,14 @@ function watchViewerAlignment(id,attempt=0){
     try{
       const updated=await api('/api/objects/'+encodeURIComponent(id));
       state.current.explorations=updated.explorations;
-      for(const name of ['mosaic','space','cosmic','solar'])$('exploration-'+name).hidden=!updated.explorations?.[name];
+      for(const name of ['mosaic','space','cosmic','solar','explorer'])$('exploration-'+name).hidden=!updated.explorations?.[name];
       if(updated.alignment_pending)watchViewerAlignment(id,attempt+1);
     }catch{/* A failed optional refresh must not interrupt the current film. */}
   },5000);
 }
 function selectTab(name){
   if(!state.current)return;
-  const exploration=['mosaic','space','cosmic','solar'].includes(name);
+  const exploration=['mosaic','space','cosmic','solar','explorer'].includes(name);
   const activePanel=exploration?'exploration':({'solar-system':'hubble',discover:'original'}[name]||name);
   for(const tab of document.querySelectorAll('[data-view]')){
     const selected=tab.dataset.view===name;

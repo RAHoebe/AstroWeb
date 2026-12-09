@@ -19,6 +19,8 @@ export const words = {
   lunaWebMode:["Automatisch met aanvullende webbronnen","Automatically with additional web sources"],
   lunaWeb:["Zoek voor dit voorstel ook op het web","Include web search for this draft"],
   lunaPreview:["Bekijk tekstvoorstel","Preview text"],lunaApply:["Neem dit voorstel over","Apply this draft"],
+  obs_explorer:["Verkenner","Explorer"],
+  obs_note_explorer:["De wereldbol gebruikt de locatie van de opname wanneer die beschikbaar en zichtbaar is. Bij een privé- of ontbrekende locatie wordt Midden-Nederland als referentie gebruikt.","The globe uses the capture site when it is available and visible. A private or missing site uses central Netherlands as a reference."],
   obs_note_space:["Gaia-afstanden, weergegeven als een 3D-afstandskaart met logaritmische diepte-as. De opnameachtergrond blijft een referentie.","Gaia distances displayed as a 3D distance map with a logarithmic depth axis. The capture background remains a reference."],
   obs_note_cosmic:["Volg het licht van het object naar de Aarde. Reistijden komen uit een bekende afstand of een benoemd kosmologisch model.","Follow the light from the object to Earth. Travel times use a known distance or a stated cosmological model."],
   obs_note_mosaic:["Samengesteld uit overlappende opnamen; alle betrokken opnamedata staan bij het mozaïek.","Combined from overlapping captures; every contributing date is listed with the mosaic."],

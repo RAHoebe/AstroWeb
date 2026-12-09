@@ -37,9 +37,9 @@ import kotlin.math.roundToInt
     val mapsButton=remember { FocusRequester() }
     val tripsButton = remember { FocusRequester() }
     var explore by rememberSaveable { mutableStateOf(false) }
-    var observatory by rememberSaveable { mutableStateOf(entry in listOf("space","cosmic","mosaic","solar")) }
+    var observatory by rememberSaveable { mutableStateOf(entry in listOf("explorer","space","cosmic","mosaic","solar")) }
     var observatoryMode by rememberSaveable { mutableStateOf(entry) }
-    val featureFocus=remember { listOf("space","cosmic","mosaic","solar").associateWith { FocusRequester() } }
+    val featureFocus=remember { listOf("explorer","space","cosmic","mosaic","solar").associateWith { FocusRequester() } }
     val exploreButton=remember { FocusRequester() }
     var choosingDate by remember { mutableStateOf(false) }
     var retry by remember { mutableIntStateOf(0) }
@@ -171,9 +171,9 @@ import kotlin.math.roundToInt
                                 if (p.maps) Action(if(en) "Maps" else "Kaarten", Modifier.focusRequester(mapsButton),icon=R.drawable.ic_maps,compact=true) { maps=true }
                                 if (p.captures.size>1) Action(if(en) "Capture date" else "Opnamedatum",Modifier.focusRequester(dates),icon=R.drawable.ic_date,compact=true) { choosingDate=true }
                                 Action(if(en) "Explore" else "Verken", Modifier.focusRequester(exploreButton),icon=R.drawable.ic_explore,compact=true) { explore=true }
-                                for(feature in listOf("space","cosmic","mosaic","solar").filter { it in p.explorations }) {
-                                    val name=when(feature) {"space" -> if(en) "Stars in 3D" else "Sterren in 3D";"cosmic" -> if(en) "Light journey" else "Lichtreis";"mosaic" -> if(en) "Mosaic" else "Mozaïek";else -> if(en) "Solar comparison" else "Zonvergelijking"}
-                                    Action(name,Modifier.focusRequester(featureFocus.getValue(feature)),icon=R.drawable.ic_star,compact=true) {observatoryMode=feature;observatory=true}
+                                for(feature in listOf("explorer","space","cosmic","mosaic","solar").filter { it in p.explorations }) {
+                                    val name=when(feature) {"explorer" -> if(en) "Explorer" else "Verkenner";"space" -> if(en) "Stars in 3D" else "Sterren in 3D";"cosmic" -> if(en) "Light journey" else "Lichtreis";"mosaic" -> if(en) "Mosaic" else "Mozaïek";else -> if(en) "Solar comparison" else "Zonvergelijking"}
+                                    Action(name,Modifier.focusRequester(featureFocus.getValue(feature)),icon=if(feature=="explorer") R.drawable.ic_maps else R.drawable.ic_star,compact=true) {observatoryMode=feature;observatory=true}
                                 }
                                 Action(if(en) "Gallery" else "Galerij",icon=R.drawable.ic_gallery,compact=true) { gallery(capture) }
                                 Action(if(en) "Rotate 90°" else "Draai 90°",icon=R.drawable.ic_rotate,iconOnly=true,compact=true) { turns=(turns+1)%4 }

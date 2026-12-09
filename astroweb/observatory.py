@@ -33,7 +33,9 @@ def availability(store, record, overlap_count=0):
     body,landscape = record.get("body"),record.get("capture_kind")
     field = geometry(store,record)
     aligned = field.get("kind") in {"gaia","wcs"} and not body and not landscape
-    return dict(mosaic=aligned and overlap_count>1,space=aligned and REQUIRED_LAYERS.issubset(record["assets"]),
+    from .explorer import available as explorer_available
+    return dict(explorer=explorer_available(record,field), mosaic=aligned and overlap_count>1,
+                space=aligned and REQUIRED_LAYERS.issubset(record["assets"]),
                 cosmic=not body and not landscape and bool(record["metadata"].get("redshift") or field_scale(store,record)["distance_ly"] or target_galaxy(record)),
                 planner=not body and not landscape and field.get("kind")!="missing",
                 solar=body=="SUN")
@@ -181,8 +183,9 @@ def register(app, store, queue, get_object):
             mode=request.args.get('mode')
             if not capture or mode=='planner':return redirect('/calendar')
             record=get_object(capture)
-            return redirect('/viewer/'+record['id']+'#'+(mode if mode in ('space','cosmic','mosaic','solar') else 'original'))
-        return send_file(Path(__file__).parent/"static"/"observatory.html")
+            return redirect('/viewer/'+record['id']+'#'+(mode if mode in ('space','cosmic','mosaic','solar','explorer') else 'original'))
+        template = "explorer.html" if request.args.get("mode") == "explorer" else "observatory.html"
+        return send_file(Path(__file__).parent/"static"/template)
 
     @routes.get('/calendar')
     def calendar_page():

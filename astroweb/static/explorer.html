@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AstroWeb · Verkenner</title>
+<link rel="stylesheet" href="/static/explorer.css">
+<script type="module" src="/static/explorer.js"></script>
+</head>
+<body>
+<div id="boot" role="status" data-en="Loading explorer…">Verkenner laden…</div>
+<main>
+  <aside class="details" aria-labelledby="heading">
+    <div class="intro">
+      <p class="catalogue" id="object-label"></p>
+      <h1 id="heading"></h1>
+      <p class="summary" data-en="Follow your telescope from Earth to the capture.">Volg de kijkrichting van de telescoop, van de Aarde naar je opname in de Melkweg.</p>
+    </div>
+    <button class="photo-card" id="open-photo" type="button">
+      <img id="thumbnail" alt="">
+      <span class="photo-label"><span data-en="Your capture">Eigen opname</span><span aria-hidden="true">↗</span></span>
+    </button>
+    <div class="observation">
+      <div class="site"><span class="site-dot" aria-hidden="true"></span><div><strong id="telescope-name"></strong><small id="site-position"></small></div></div>
+      <dl class="metrics">
+        <div><dt data-en="Altitude">Hoogte</dt><dd id="altitude">—</dd></div>
+        <div><dt data-en="Azimuth">Azimut</dt><dd id="azimuth">—</dd></div>
+      </dl>
+      <p class="horizon-state" id="horizon-state"></p>
+    </div>
+    <button class="primary" id="fly" type="button"><span data-en="Journey from the telescope">Reis vanaf de telescoop</span><span aria-hidden="true">↗</span></button>
+    <div class="explorer-tools">
+      <button id="sources" type="button" class="quiet" data-en="Sources">Bronnen</button>
+      <button id="fullscreen" type="button" class="quiet"><span aria-hidden="true">⛶</span> <span data-en="Full screen">Volledig scherm</span></button>
+    </div>
+  </aside>
+  <section class="view" aria-label="Interactieve aarde en Gaia-hemel" data-en-label="Interactive Earth and sky">
+    <div class="viewport" id="viewport" tabindex="0" aria-label="Draai met slepen of de pijltjestoetsen. Zoom met het muiswiel of de plus- en mintoets." data-en-label="Drag or use the arrow keys to turn. Zoom with the wheel or plus and minus.">
+      <canvas id="world" aria-hidden="true"></canvas>
+      <div id="scene-facts" hidden><strong id="scene-capture"></strong><small id="scene-time"></small></div>
+      <div id="remote-hint" hidden></div>
+      <div id="remote-menu" hidden></div>
+      <canvas id="overlay" aria-hidden="true"></canvas>
+      <button id="capture-link" type="button" class="capture-link" hidden aria-label="Vlieg via het gouden kader naar je opname" data-en-label="Fly through the golden frame to your capture">
+        <span data-en="Capture footprint">Kader eigen opname</span> <span aria-hidden="true">↗</span>
+      </button>
+      <div class="viewtop">
+        <div class="scene-name"><i aria-hidden="true"></i><span id="scene-name" data-en="Earth from space">Aarde vanuit de ruimte</span></div>
+        <div class="view-actions"><button type="button" class="quiet map-switch" id="sky-map" aria-pressed="false" aria-label="ESO-hemelkaart" data-en-label="ESO sky map" title="Wissel tussen Gaia en ESO"><span id="map-label">Gaia</span><span aria-hidden="true">↔</span></button><button type="button" class="quiet" id="solar-system" aria-expanded="false" aria-controls="solar-panel" data-en="Solar system">Zonnestelsel</button>
+        <div class="segmented" role="group" aria-label="Perspectief" data-en-label="Perspective">
+          <button type="button" id="earth" aria-pressed="true" data-en="Earth">Aarde</button>
+          <button type="button" id="sky" aria-pressed="false" data-en="Sky">Hemel</button>
+        </div></div>
+      </div>
+      <section class="solar-panel" id="solar-panel" hidden aria-label="Posities in het zonnestelsel" data-en-label="Solar system positions">
+        <h2 data-en="Solar system">Zonnestelsel</h2><p id="solar-caption" data-en="Altitude and azimuth from the telescope">Hoogte en azimut vanaf de telescoop</p>
+        <div id="solar-list"></div>
+      </section>
+      <div class="journey-status" id="journey-status" hidden>
+        <span id="journey-phase" role="status"></span><progress id="journey-progress" max="1" value="0" aria-label="Voortgang van de reis" data-en-label="Journey progress"></progress>
+      </div>
+      <div class="catalogue-info" id="object-info" hidden>
+        <button id="close-object" type="button" class="dismiss" aria-label="Sluit objectinformatie" data-en-label="Close object details">×</button>
+        <strong id="object-name"></strong>
+        <span id="object-kind"></span>
+        <div class="object-actions">
+          <button id="focus-object" type="button" class="quiet" data-en="Centre view">Richt beeld</button>
+          <a id="object-source" target="_blank" rel="noopener">Catalogus ↗</a>
+        </div>
+      </div>
+      <div id="fallback" hidden role="status">
+        <p data-en="The interactive globe needs WebGL 2.">De interactieve wereldbol heeft WebGL 2 nodig.</p>
+        <a id="fallback-photo" data-en="Open the capture">Open de opname</a>
+      </div>
+      <div class="viewbottom">
+        <div class="credits" id="scene-credits">NASA <span>·</span> Gaia <span>·</span> ESO <span>·</span> DSS2</div>
+        <div class="zoom" role="group" aria-label="Kaartbediening" data-en-label="Map controls">
+          <button id="catalogue" type="button" aria-pressed="true" aria-label="Toon Gaia-sterren" data-en-label="Show Gaia stars" title="Gaia-sterren" data-en="Catalogue">Catalogus</button>
+          <button id="photo-overlay" type="button" aria-pressed="true" aria-label="Toon eigen opname in het kader" data-en-label="Show the capture in its footprint" hidden data-en="Capture">Opname</button>
+          <button id="grid" type="button" aria-pressed="false" title="Raster en windrichtingen" aria-label="Raster en windrichtingen" data-en-label="Grid and compass directions">▦</button>
+          <button id="minus" type="button" aria-label="Uitzoomen" data-en-label="Zoom out">−</button>
+          <button id="plus" type="button" aria-label="Inzoomen" data-en-label="Zoom in">+</button>
+          <button id="reset-view" type="button" aria-label="Beginstand" data-en-label="Reset view" title="Beginstand">↺</button>
+        </div>
+      </div>
+    </div>
+    <div class="timeline" aria-label="Opnamenacht" data-en-label="Observation night">
+      <div class="time-title"><label for="time" data-en="Observation night">Opnamenacht</label><output id="timestamp" for="time"></output></div>
+      <div class="time-controls">
+        <button id="play-night" type="button" class="quiet" title="Van zonsondergang tot zonsopkomst in 32 seconden"><span aria-hidden="true">▶</span><span data-en="Play night">Speel nacht</span></button>
+        <button id="reset-time" type="button" class="quiet" title="Terug naar exact het opnamemoment" data-en="Capture time">Opnametijd</button>
+      </div>
+      <div class="time-track">
+        <div class="night-chart">
+          <div class="night-key"><span class="night-target" id="night-object"></span><span class="night-moon" data-en="Moon">Maan</span><span><span data-en="Highest point">Hoogste stand</span> <strong id="night-peak"></strong></span></div>
+          <canvas id="night-plot" role="img" aria-label="Hoogte van het object en de maan van zonsondergang tot zonsopkomst" data-en-label="Target and Moon altitude from sunset to sunrise"></canvas>
+        </div>
+        <input id="time" type="range" min="-840" max="840" step="1" value="0" aria-label="Tijd tussen zonsondergang en zonsopkomst" data-en-label="Time between sunset and sunrise">
+        <div class="ticks" aria-hidden="true"><span id="sunset-label"></span><span id="capture-time-label"></span><span id="sunrise-label"></span></div>
+      </div>
+    </div>
+  </section>
+</main>
+<dialog id="photo-dialog"><div class="dialog-head"><h2 id="photo-dialog-name"></h2><form method="dialog"><button class="quiet" aria-label="Sluiten" data-en-label="Close">×</button></form></div><img id="full-photo" alt=""></dialog>
+<dialog id="sources-dialog"><div class="dialog-head"><h2 data-en="Data sources">Data en herkomst</h2><form method="dialog"><button class="quiet" aria-label="Sluiten" data-en-label="Close">×</button></form></div>
+<ul>
+<li>NASA Earth Observatory · <a href="https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/base-map/" target="_blank" rel="noopener">Blue Marble Next Generation</a> · <a href="https://science.nasa.gov/earth/earth-observatory/earth-at-night-144898/" target="_blank" rel="noopener">Black Marble 2016</a></li>
+<li>ESA/Gaia/DPAC · <a href="https://www.esa.int/media/about-us/directorates/science/gaia/the-milky-way-in-full-colour-from-gaia-s-data-release-4" target="_blank" rel="noopener">Gaia DR4</a> · <a href="https://gaia.ari.uni-heidelberg.de/tap.html" target="_blank" rel="noopener">ARI Gaia Archive</a> · <a href="https://creativecommons.org/licenses/by-sa/3.0/igo/" target="_blank" rel="noopener">CC BY-SA 3.0 IGO</a></li>
+<li>ESO/S. Brunier · <a href="https://www.eso.org/public/images/eso0932a/" target="_blank" rel="noopener">The Milky Way panorama</a></li>
+<li><a href="https://catalogs.mast.stsci.edu/panstarrs/" target="_blank" rel="noopener">Pan-STARRS1 · STScI/MAST</a> · <a href="https://skies.esac.esa.int/DSSColor/" target="_blank" rel="noopener">DSS2 / STScI / CDS</a></li>
+<li><a href="https://github.com/mattiaverga/OpenNGC" target="_blank" rel="noopener">OpenNGC</a> · <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a></li>
+<li><a href="https://docs.astropy.org/en/stable/coordinates/" target="_blank" rel="noopener">Astropy / ERFA / IERS</a> · <a href="https://aa.usno.navy.mil/faq/RST_defs" target="_blank" rel="noopener">USNO · Twilight</a></li>
+<li data-en="The telescope symbol is illustrative. The geometric horizon omits refraction, terrain and obstacles.">De telescoop is schematisch. De geometrische horizon houdt geen rekening met refractie, terrein en obstakels.</li>
+</ul></dialog>
+</body></html>

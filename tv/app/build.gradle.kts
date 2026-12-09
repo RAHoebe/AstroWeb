@@ -10,8 +10,8 @@ android {
         applicationId = "nl.ronamersfoort.astroweb.tv"
         minSdk = 26
         targetSdk = 36
-        versionCode = 15
-        versionName = "0.8.2"
+        versionCode = 16
+        versionName = "0.8.3"
         manifestPlaceholders["tvAppName"] = "AstroWeb TV"
     }
     buildFeatures { compose = true; buildConfig = true }

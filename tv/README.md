@@ -6,7 +6,7 @@
 
 **App-updates vanaf 0.8.2.** Bij het starten zoekt AstroWeb TV op GitHub naar een nieuwere stabiele TV-release voor de geïnstalleerde editie (HTTPS of LAN). Kies met de afstandsbediening **Bijwerken** of **Later**. Geef AstroWeb TV zo nodig eenmalig toestemming om apps te installeren en bevestig de installatie in Google TV. Je serveradres en taalkeuze blijven bewaard. De galerij blijft lokaal werken zonder internet. Installeer 0.8.2 eerst handmatig als je nog een oudere versie gebruikt.
 
-**Viewerfuncties:** bij een object staan alleen relevante opties: Sterren in 3D, Lichtreis, Mozaïek (vanaf twee overlappende opnamen) en Zonvergelijking (alleen Zon). Kalender staat in de galerij naast Hemelatlas. In het maandoverzicht kiest ←/→ een dag, ↑/↓ een maand en OK de dagweergave. Daar kiest ←/→ een opname en OK opent de foto. Terug herstelt eerst de kalender. De 3D-afstandskaart ontvouwt zich vanuit de foto; de lichtreis volgt een lichtpuls naar de Aarde. De toetsen staan per scherm in beeld. Gebruik [web v1.6.12](https://github.com/RAHoebe/AstroWeb/releases/tag/v1.6.12) en [TV 0.8.2](https://github.com/RAHoebe/AstroWeb/releases/tag/tv-v0.8.2).
+**Viewerfuncties:** bij een object staan alleen relevante opties: Sterren in 3D, Lichtreis, Mozaïek (vanaf twee overlappende opnamen) en Zonvergelijking (alleen Zon). Kalender staat in de galerij naast Hemelatlas. In het maandoverzicht kiest ←/→ een dag, ↑/↓ een maand en OK de dagweergave. Daar kiest ←/→ een opname en OK opent de foto. Terug herstelt eerst de kalender. De 3D-afstandskaart ontvouwt zich vanuit de foto; de lichtreis volgt een lichtpuls naar de Aarde. De toetsen staan per scherm in beeld. Gebruik [web v1.6.13](https://github.com/RAHoebe/AstroWeb/releases/tag/v1.6.13) en [TV 0.8.3](https://github.com/RAHoebe/AstroWeb/releases/tag/tv-v0.8.3).
 
 
 
@@ -17,6 +17,8 @@ Lokale, alleen-lezen proef voor Google TV. De galerij toont alle gepubliceerde o
 - **Volledig scherm** toont de hele opname of film zonder knoppen. Kies bij een originele foto ↑/↓ om in stappen van 0,2× tot 10× te zoomen. OK wisselt tussen zoomen en schuiven. Bij schuiven werken alle vier de pijlen; vanuit 1× begint schuiven op 1,2×.
 - **Terug** brengt de knoppen terug. Nogmaals **Terug** gaat naar dezelfde poster in de galerij. Bij een film werken de pauzeknop en de afspeel-/pauzetoets.
 - **EN / NL** wisselt de taal en onthoudt de keuze.
+
+**Verkenner** opent de interactieve wereldbol en hemel van de gekozen opname. Draai of schuif met de pijltjes. OK opent het menu voor kaartkeuze, zoom, reis en opnamenacht. Terug sluit eerst het menu en keert daarna terug naar de objectviewer. De opname moet een gemeten kader en een exact tijdstip hebben. De waarnemingslocatie volgt de publicatie-instelling van de webserver.
 
 **Verken** bij een opname heeft twee opties voor uitsluitend het geopende object: **Opnamenacht en vanavond** en **Wat zie ik?** Er verschijnt geen opnamekeuzelijst. Bij Wat zie ik? lopen de pijltjes langs de onderdelen binnen dezelfde foto.
 
@@ -43,7 +45,9 @@ De tv draait staande foto’s en films bij weergave 90° linksom. De galerij beh
 
 **App updates from 0.8.2.** On startup, AstroWeb TV checks GitHub for a newer stable TV release for the installed edition (HTTPS or LAN). Choose **Update** or **Later** using the remote. If needed, allow AstroWeb TV to install apps once, then confirm the installation in Google TV. Your server address and language are kept. Your local gallery still works without internet. Install 0.8.2 manually if you are using an older version.
 
-**Viewer features:** each object exposes relevant actions only: Stars in 3D, Light journey, Mosaic (two or more overlapping captures) and Solar comparison (Sun only). Calendar sits beside Sky atlas in the gallery. In month view, left/right selects a day, up/down changes month and OK opens the day. In day view, left/right selects a capture and OK opens its photo. Back restores the calendar. The 3D distance map unfolds from the photograph; the light journey follows a pulse towards Earth. Each screen shows its controls. Use [web v1.6.12](https://github.com/RAHoebe/AstroWeb/releases/tag/v1.6.12) and [TV 0.8.2](https://github.com/RAHoebe/AstroWeb/releases/tag/tv-v0.8.2).
+**Explorer** opens the selected capture’s interactive globe and sky. Use the D-pad to move and OK to open controls for map choice, zoom, journeys and the observation night. Back closes the menu first and then returns to the object. The capture needs a measured footprint and exact time; site visibility follows the web server’s publishing setting.
+
+**Viewer features:** each object exposes relevant actions only: Stars in 3D, Light journey, Mosaic (two or more overlapping captures) and Solar comparison (Sun only). Calendar sits beside Sky atlas in the gallery. In month view, left/right selects a day, up/down changes month and OK opens the day. In day view, left/right selects a capture and OK opens its photo. Back restores the calendar. The 3D distance map unfolds from the photograph; the light journey follows a pulse towards Earth. Each screen shows its controls. Use [web v1.6.13](https://github.com/RAHoebe/AstroWeb/releases/tag/v1.6.13) and [TV 0.8.3](https://github.com/RAHoebe/AstroWeb/releases/tag/tv-v0.8.3).
 
 
 
