@@ -30,6 +30,8 @@ internal fun destination(query:String,photos:List<Photo>,selected:String?):Desti
     if(has("opnamekalender","kalender","calendar","observatorium","observatory"))return Destination("calendar")
     if(has("galerij","gallery"))return Destination("gallery")
     val view=when {
+        has("verkenner","explorer") -> "explorer"
+        has("wat zie ik","what am i seeing") -> "discover"
         has("sterren in 3d","stars in 3d","stars in three d") -> "space"
         has("lichtreis","light journey") -> "cosmic"
         has("mozaiek","mosaic") -> "mosaic"
@@ -48,7 +50,7 @@ internal fun destination(query:String,photos:List<Photo>,selected:String?):Desti
         terms.map(::normalized).any { it.isNotBlank() && " $it " in q }
     }
     val target=matches.singleOrNull()?.id ?: if(matches.isEmpty() && q.trim() in setOf(
-        "open de foto","show the photo","open reizen","open journeys","open de poolkaart","open polar chart",
+        "open de verkenner","open explorer","wat zie ik","what am i seeing","open de foto","show the photo","open reizen","open journeys","open de poolkaart","open polar chart",
         "open de skykaart","open sky chart","speel af","play","open de melkwegkaart","open milky way map",
         "open sterren in 3d","show stars in 3d","open de lichtreis","open light journey","open het mozaiek","open mosaic","open zonvergelijking","open solar comparison"))selected else null
     return target?.let { Destination(view,it) }

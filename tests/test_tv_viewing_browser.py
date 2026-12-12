@@ -174,3 +174,16 @@ def test_evening_preserves_photo_until_next_video_has_a_decoded_frame():
         held[0].abort()
         pw.expect(page.locator(".scene")).to_have_count(1)
         browser.close()
+
+@pytest.mark.parametrize(("mode","heading"), [("discover","B feature 1"), ("night","Capture night")])
+def test_direct_details_return_to_native_picker(mode, heading):
+    with pw.sync_playwright() as runtime:
+        browser = runtime.chromium.launch(channel="chrome")
+        page = browser.new_page(viewport={"width": 960, "height": 540})
+        requests = viewing_fixture(page, mode=mode, primary="B")
+        page.goto("http://tv.test/")
+        pw.expect(page.locator("#hud strong")).to_contain_text(heading)
+        pw.expect(page.locator("#menu")).to_be_hidden()
+        assert not page.evaluate("collectionBack()")
+        assert "/api/objects/B" in requests and "/api/objects/A" not in requests
+        browser.close()

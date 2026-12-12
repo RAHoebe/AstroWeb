@@ -43,6 +43,13 @@ def test_lunar_destinations_names_sources_and_selection(tmp_path,monkeypatch):
             pw.expect(page.locator('#hubble-field option[value=moon-copernicus]')).to_have_text('Copernicus crater')
             pw.expect(page.locator('#hubble-description')).to_contain_text('registered LRO')
             pw.expect(page.locator('#hubble-source')).to_have_attribute('href','https://data.lroc.im-ldi.com/lroc/?c_lon=-20.08&c_lat=9.62')
+            # A direct detail link must select Journeys, and retain the chosen crater after switching groups.
+            journeys=page.get_by_role('button',name='Journeys',exact=True)
+            pw.expect(journeys).to_have_attribute('aria-pressed','true')
+            page.get_by_role('button',name='Capture',exact=True).click()
+            pw.expect(page.locator('#viewer-original')).to_be_visible()
+            journeys.click()
+            pw.expect(page.locator('#hubble-field')).to_have_value('moon-copernicus')
             assert not errors
             browser.close()
     finally:

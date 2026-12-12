@@ -15,7 +15,7 @@ import numpy as np
 import requests
 
 from . import external_http
-from .camera import FocusZoom
+from .camera import FlightImage, FocusZoom, ease
 from .collection import capture_date
 from .journey import disk_in_photo, smooth
 
@@ -270,12 +270,13 @@ def frames(photo, registration, data, center, radius, layers, site, width, heigh
         else:
             raise ValueError("solarDetailAlignment")
     camera = FocusZoom(np.array(photo.shape[1::-1])/2,own_target,start,max(start,end),width,height)
+    own = FlightImage(photo)
     opacities=np.zeros(len(layers))
     yy,xx = np.indices((height,width),dtype=np.float32)
     for i in range(count):
         phase = i/(count-1)
-        scale,cam = camera.at(smooth((phase-.05)/.87))
-        scene = cv2.warpPerspective(photo,cam,(width,height))
+        scale,cam = camera.at(ease((phase-.05)/.87))
+        scene = own.project(cam,(width,height))
         if phase<=.08:
             yield scene;continue
         inverse = registration @ np.linalg.inv(cam)

@@ -20,17 +20,43 @@ function center(v){
   const p=v.field.corners,base=p[0][0];
   return [base+p.reduce((s,q)=>s+wrap(q[0]-base),0)/p.length,p.reduce((s,q)=>s+q[1],0)/p.length];
 }
+let flight=0;
+const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+function cancelFlight(){
+  cancelAnimationFrame(flight);
+  flight=0;
+}
+function moveTo(targetRA,targetDec,targetZoom){
+  cancelFlight();
+  const startRA=ra,startDec=dec,startZoom=zoom;
+  const dx=wrap(targetRA-startRA),dy=targetDec-startDec;
+  const distance=Math.hypot(dx/360,dy/180);
+  const relief=Math.max(1,Math.min(startZoom,targetZoom,.36/Math.max(.001,distance)));
+  const began=performance.now();
+  function animate(now){
+    const t=reduced.matches?1:clamp((now-began)/1150,0,1);
+    const u=t*t*(3-2*t);
+    const zoomOut=Math.log(startZoom/relief),zoomIn=Math.log(targetZoom/relief);
+    // Pan near the wide part of the move, keeping distant jumps easy to follow.
+    const blend=u*targetZoom/((1-u)*startZoom+u*targetZoom);
+    const travel=zoomOut>0&&zoomIn>0?u:blend;
+    ra=startRA+dx*travel;
+    dec=startDec+dy*travel;
+    zoom=relief*Math.exp(zoomOut*(1-u)**2+zoomIn*u**2);
+    draw();
+    flight=t<1?requestAnimationFrame(animate):0;
+  }
+  animate(began);
+}
 function select(v){
   selected=v;peer=null;
   const pt=center(v);
   if(pt){
-    ra=pt[0];dec=pt[1];
     const corners=v.field.corners||[];
-    const sx=Math.max(2,...corners.map(q=>2*Math.abs(wrap(q[0]-ra))));
-    const sy=Math.max(2,...corners.map(q=>2*Math.abs(q[1]-dec)));
-    zoom=clamp(Math.min(360/sx,180/sy)*.52,1,64);
-  }
-  if(!pt){ra=180;dec=0;zoom=1;}
+    const sx=Math.max(2,...corners.map(q=>2*Math.abs(wrap(q[0]-pt[0]))));
+    const sy=Math.max(2,...corners.map(q=>2*Math.abs(q[1]-pt[1])));
+    moveTo(pt[0],pt[1],clamp(Math.min(360/sx,180/sy)*.52,1,64));
+  }else overview();
   render();
 }
 let imageFrame=0;
@@ -126,15 +152,16 @@ $('atlas-peer').onchange=e=>{
   if(peer&&center(peer)&&center(selected)){
     const corners=[...(selected.field.corners||[center(selected)]),...(peer.field.corners||[center(peer)])];
     const base=center(selected)[0],xs=corners.map(v=>wrap(v[0]-base)),ys=corners.map(v=>v[1]);
-    ra=base+(Math.min(...xs)+Math.max(...xs))/2;dec=(Math.min(...ys)+Math.max(...ys))/2;
-    zoom=clamp(Math.min(360/Math.max(2,Math.max(...xs)-Math.min(...xs)),180/Math.max(2,Math.max(...ys)-Math.min(...ys)))*.70,1,64);
+    const scale=clamp(Math.min(360/Math.max(2,Math.max(...xs)-Math.min(...xs)),180/Math.max(2,Math.max(...ys)-Math.min(...ys)))*.70,1,64);
+    moveTo(base+(Math.min(...xs)+Math.max(...xs))/2,(Math.min(...ys)+Math.max(...ys))/2,scale);
   }
   render();
 };
-function overview(){ra=180;dec=0;zoom=1;draw();}
+function overview(){moveTo(180,0,1);}
 $('atlas-photos').onchange=draw;
 $('atlas-reset').onclick=overview;$('atlas-labels').onchange=draw;
 function setZoom(value,x=0,y=0,nx=x,ny=y){
+  cancelFlight();
   const next=clamp(value,1,64);
   // x and y are fractions of the canvas measured from its centre.
   ra=(ra+360*(nx/next-x/zoom)+360)%360;
@@ -154,13 +181,13 @@ canvas.addEventListener('wheel',event=>{
 },{passive:false});
 enablePinch(canvas,{
   getZoom:()=>zoom,
-  begin(){drag=null;},
+  begin(){cancelFlight();drag=null;},
   transform(value,previous,next){
     const {width,height}=canvas.getBoundingClientRect();
     setZoom(value,previous.x/width,previous.y/height,next.x/width,next.y/height);
   }
 });
-canvas.addEventListener('pointerdown',e=>{if(e.button!==0||!e.isPrimary)return;drag={id:e.pointerId,x:e.clientX,y:e.clientY,ra,dec};canvas.setPointerCapture(e.pointerId);});
+canvas.addEventListener('pointerdown',e=>{if(e.button!==0||!e.isPrimary)return;cancelFlight();drag={id:e.pointerId,x:e.clientX,y:e.clientY,ra,dec};canvas.setPointerCapture(e.pointerId);});
 canvas.addEventListener('pointermove',e=>{if(!drag||drag.id!==e.pointerId||Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<4)return;ra=(drag.ra+(e.clientX-drag.x)*360/(canvas.clientWidth*zoom)+360)%360;dec=clamp(drag.dec+(e.clientY-drag.y)*180/(canvas.clientHeight*zoom),-90+90/zoom,90-90/zoom);draw();});
 canvas.addEventListener('pointerup',e=>{
   if(!drag||drag.id!==e.pointerId)return;

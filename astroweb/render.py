@@ -10,6 +10,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from .camera import ease, level_blend
+
 cv2.setNumThreads(max(1, min(4, os.cpu_count() or 1)))
 
 
@@ -219,16 +221,27 @@ class Scene:
 
     def camera_pose(self, phase, z):
         p = self.params
-        if len(p.zoom_points)<=1:
-            return ((p.focus_x-.5)*z, (p.focus_y-.5)*z, (p.zoom-1)*z, min(p.zoom-1,.35)*z)
-        stops = [(0.,0.,0.,0.)]
-        stops.extend((v["focus_x"]-.5,v["focus_y"]-.5,v["zoom"]-1,min(v["zoom"]-1,.35)) for v in p.zoom_points)
-        stops.append(stops[0])
-        position = (phase % 1)*(len(stops)-1)
-        i = int(position)
-        u = position-i
-        u = u*u*(3-2*u)
-        return tuple(a+(b-a)*u for a,b in zip(stops[i],stops[i+1]))
+        if len(p.zoom_points) <= 1:
+            start, end = (0., 0., 1.), (p.focus_x-.5, p.focus_y-.5, p.zoom)
+            progress = z
+        else:
+            stops = [(0., 0., 1.)]
+            stops.extend((v["focus_x"]-.5, v["focus_y"]-.5, v["zoom"]) for v in p.zoom_points)
+            stops.append(stops[0])
+            position = (phase % 1)*(len(stops)-1)
+            index = int(position)
+            progress = ease(position-index)
+            start, end = stops[index:index+2]
+
+        # Interpolate magnification exponentially. Move most of the distance
+        # while the field is wide, so a close-up never races across the frame.
+        ratio = end[2]/start[2]
+        zoom = start[2]*ratio**progress
+        travel = progress if abs(ratio-1) < 1e-6 else (1-ratio**(-progress))/(1-1/ratio)
+        x = start[0]+(end[0]-start[0])*travel
+        y = start[1]+(end[1]-start[1])*travel
+        depth = min(start[2]-1,.35)*(1-progress) + min(end[2]-1,.35)*progress
+        return x, y, zoom-1, depth
 
     def camera_geometry(self, dx, dy, pose, factor):
         fx, fy, zoom, differential = pose
@@ -248,15 +261,20 @@ class Scene:
             displacement = (self.depth - .5) * self.params.depth
             mx -= dx * displacement * .35 / scale
             my -= dy * displacement * .35 / scale
-        level = image[0]
-        for candidate in image[1:]:
-            if candidate.shape[1] < self.w * scale:
-                break
-            level = candidate
-        h, w = level.shape[:2]
-        mx = ((mx + .5) * (w / self.w) - .5).astype(np.float32)
-        my = ((my + .5) * (h / self.h) - .5).astype(np.float32)
-        return cv2.remap(level, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE).astype(np.float32) / 65535
+        ratio = min(image[0].shape[1]/self.w, image[0].shape[0]/self.h)/scale
+        index, weight = level_blend(ratio, len(image)-1)
+
+        def sample(level):
+            # pyrDown is centred on source pixel 2*x, including for odd sizes.
+            step = 2**level
+            sx = ((mx+.5)*(image[0].shape[1]/self.w)-.5)/step
+            sy = ((my+.5)*(image[0].shape[0]/self.h)-.5)/step
+            return cv2.remap(image[level], sx, sy, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+
+        pixels = sample(index)
+        if weight:
+            pixels = cv2.addWeighted(pixels, 1-weight, sample(index+1), weight, 0)
+        return pixels.astype(np.float32)/65535
 
     def gaia_frame(self, x, y, pose):
         # Small stellar crops avoid allocating a full high-resolution image for each distance.
@@ -273,10 +291,12 @@ class Scene:
         amplitude = .025*min(self.w,self.h)*depth
         parallax_x = amplitude*math.tanh((cx-center_x)/(.12*self.w))
         parallax_y = amplitude*math.tanh((cy-center_y)/(.12*self.h))
+        ax, ay = scale*self.w/sw, scale*self.h/sh
+        # Supersample small stellar crops so subpixel centres retain their light.
+        samples = min(4, max(1, math.ceil(.95/min(ax,ay))))
         for sprite in self.gaia_sprites:
             # A fixed, constrained camera produces a fixed offset for every star.
             relative = sprite["factor"]-1
-            ax, ay = scale*self.w/sw, scale*self.h/sh
             tx = cx + scale*((sprite["x"]+.5)*self.w/sw-.5-center_x) + relative*parallax_x
             ty = cy + scale*((sprite["y"]+.5)*self.h/sh-.5-center_y) + relative*parallax_y
             patch = sprite["pixels"]
@@ -285,9 +305,12 @@ class Scene:
             y1 = min(self.h, math.ceil(ty+patch.shape[0]*ay)+1)
             if x1 <= x0 or y1 <= y0:
                 continue
-            matrix = np.float32([[ax,0,tx-x0],[0,ay,ty-y0]])
-            light = cv2.warpAffine(patch, matrix, (x1-x0,y1-y0), flags=cv2.INTER_LINEAR,
-                                   borderMode=cv2.BORDER_CONSTANT)
+            matrix = np.float32([[ax*samples,0,(tx-x0+.5)*samples-.5],
+                                 [0,ay*samples,(ty-y0+.5)*samples-.5]])
+            light = cv2.warpAffine(patch, matrix, ((x1-x0)*samples,(y1-y0)*samples),
+                                   flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT)
+            if samples > 1:
+                light = cv2.resize(light,(x1-x0,y1-y0),interpolation=cv2.INTER_AREA)
             frame[y0:y1,x0:x1] = compose(frame[y0:y1,x0:x1], light, self.choice["blend"])
         return np.clip(frame, 0, 1)
 
@@ -328,7 +351,7 @@ def render_video(paths, target, params, progress=lambda value: None, stellar_dep
     target.parent.mkdir(parents=True, exist_ok=True)
     partial = target.with_name(target.stem + ".part.mp4")
     stderr_file = target.with_suffix(".encode.log")
-    command = [ffmpeg_executable(), "-hide_banner", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{scene.w}x{scene.h}", "-r", str(params.fps), "-i", "pipe:0", "-an", "-c:v", "libx264", "-preset", "fast", "-crf", "19", "-threads", "2", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(partial)]
+    command = [ffmpeg_executable(), "-hide_banner", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{scene.w}x{scene.h}", "-r", str(params.fps), "-i", "pipe:0", "-an", "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-threads", "2", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(partial)]
     count = round(params.duration * params.fps)
     process = None
     try:
@@ -364,11 +387,11 @@ def build_gallery_preview(movie):
     if target.is_file():
         return
     partial = target.with_suffix(".part.mp4")
-    scale = "scale=w='min(640,iw)':h='min(640,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2"
+    scale = "scale=w='min(640,iw)':h='min(640,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos"
     try:
         subprocess.run([ffmpeg_executable(), "-hide_banner", "-loglevel", "error", "-y",
-                        "-i", str(movie), "-an", "-vf", scale + ",fps=18", "-c:v", "libx264",
-                        "-preset", "fast", "-crf", "25", "-threads", "2", "-pix_fmt", "yuv420p",
+                        "-i", str(movie), "-an", "-vf", scale + ",fps=24", "-c:v", "libx264",
+                        "-preset", "fast", "-crf", "22", "-threads", "2", "-pix_fmt", "yuv420p",
                         "-movflags", "+faststart", str(partial)], check=True, capture_output=True, timeout=300,
                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         partial.replace(target)

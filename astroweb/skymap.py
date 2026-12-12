@@ -18,7 +18,7 @@ from . import external_http
 from astropy.coordinates import SkyCoord
 from PIL import Image
 
-from .camera import FocusZoom
+from .camera import FlightImage, FocusZoom, ease
 from .catalogue import canonical
 from .galaxy import key, target_entry
 
@@ -217,15 +217,15 @@ def render_frames(photo, destination, focus, width, height):
     y, x = (height-dst.shape[0])//2, (width-dst.shape[1])//2
     back[y:y+dst.shape[0], x:x+dst.shape[1]] = dst
     path=FocusZoom(middle,target,scale,scale*(2.2 if focus else 1),width,height)
+    capture=FlightImage(photo)
     for i in range(288):
         t = np.clip((i/287 - .05)/.78, 0, 1)
-        ease = t*t*(3-2*t)
-        _,camera=path.at(ease)
+        _,camera=path.at(ease(t))
         alpha = np.clip((i/287-.44)/.39, 0, 1)
         if alpha >= 1:
             yield back.copy()
             continue
-        frame = cv2.warpAffine(photo, camera[:2], (width,height))
+        frame = capture.project(camera, (width,height))
         alpha = alpha*alpha*(3-2*alpha)
         yield cv2.addWeighted(frame, 1-alpha, back, alpha, 0)
 

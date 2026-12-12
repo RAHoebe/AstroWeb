@@ -64,7 +64,7 @@ function reveal(layer,credit=''){
   // Establish the transparent start state even for an already decoded photo.
   layer.getBoundingClientRect();
   layer.classList.add('visible');$('credit').textContent=credit;
-  if(previous)fadeTimer=setTimeout(()=>previous.remove(),450);
+  if(previous)fadeTimer=setTimeout(()=>previous.remove(),720);
 }
 function status(line,help=''){
   hud.hidden=false;hud.querySelector('strong').textContent=line;$('hint').textContent=help;
@@ -87,7 +87,9 @@ function choices(heading,sub,options,backTo=null,idx=0,bg=current&&poster(curren
   };
 }
 function problem(line,backTo,retry){
-  choices(line,'',[[tr('Opnieuw proberen','Try again'),retry],[tr('Terug','Back'),backTo]],backTo);
+  const actions=[[tr('Opnieuw proberen','Try again'),retry]];
+  if(backTo)actions.push([tr('Terug','Back'),backTo]);
+  choices(line,'',actions,backTo);
 }
 async function loadView(backTo,load,show,retry){
   const g=clear(backTo);status(tr('Even laden…','Loading…'));
@@ -127,8 +129,17 @@ window.viewActive=value=>{
   else if(v&&wasPlaying)v.play().catch(()=>{});
 };
 let last=performance.now();
-setInterval(()=>{const now=performance.now(),dt=Math.min(1,(now-last)/1000);last=now;if(active&&tick)tick(dt);},150);
-const exploring=root.dataset.mode==='explore';
+function advance(now){
+  if(now-last>=32){
+    const dt=Math.min(.25,(now-last)/1000);
+    last=now;
+    if(active&&tick)tick(dt);
+  }
+  requestAnimationFrame(advance);
+}
+requestAnimationFrame(advance);
+const direct=['night','discover'].includes(root.dataset.mode);
+const exploring=direct||root.dataset.mode==='explore';
 const modes=exploring?[
   [tr('Opnamenacht en vanavond','Capture night and tonight'),tr('Bekijk de hemelbaan van dit object op de opnamenacht en vanavond.','See this object on its capture night and tonight.'),()=>nightView(current,main)],
   [tr('Wat zie ik?','What am I seeing?'),tr('Ontdek de benoemde onderdelen in deze opname.','Explore the named features in this capture.'),discover]
@@ -157,7 +168,10 @@ function start(){
   load.then(rows=>{
     if(g!==generation)return;
     if(!rows.length)throw Error('empty');
-    collection=rows;current=collection.find(p=>p.id===primary)||collection[0];main();
+    collection=rows;current=collection.find(p=>p.id===primary)||collection[0];
+    if(root.dataset.mode==='night')nightView(current,null);
+    else if(root.dataset.mode==='discover')discover();
+    else main();
   }).catch(()=>{if(g===generation)choices(exploring?tr('Opname niet beschikbaar','Capture unavailable'):tr('Galerij niet beschikbaar','Gallery unavailable'),'',[[tr('Opnieuw proberen','Try again'),start]],null,0,null);});
 }
 function nightView(p,backTo){
@@ -173,13 +187,22 @@ function nightView(p,backTo){
       mode=value;const seq=data[mode], ref=mode==='tonight'?data.now:data.observed;
       index=Math.max(0,Math.min(seq.target.length-1,Math.round((ref-seq.start)/seq.step)));draw();
     }
-    choose(mode);let elapsed=0;
-    tick=dt=>{if(playing&&(elapsed+=dt)>.4){elapsed=0;index=mod(index+1,data[mode].target.length);draw();}};
+    choose(mode);
+    tick=dt=>{
+      if(!playing)return;
+      const end=data[mode].target.length-1;
+      index=Math.min(end,index+dt/.4);
+      if(index===end)playing=false;
+      draw();
+    };
     key=k=>{
-      if(k==='previous'||k==='next'){playing=false;index=mod(index+(k==='next'?1:-1),data[mode].target.length);draw();}
+      if(k==='previous'||k==='next'){playing=false;index=mod(Math.round(index)+(k==='next'?1:-1),data[mode].target.length);draw();}
       if(k==='in'||k==='out')choose(mode==='capture'?'tonight':'capture');
-      if(k==='reset'||k==='toggle'){playing=!playing;draw();}
-      if(k==='play'||k==='pause'){playing=k==='play';draw();}
+      if(['reset','toggle','play','pause'].includes(k)){
+        playing=k==='play'||(k!=='pause'&&!playing);
+        if(playing&&index>=data[mode].target.length-1)index=0;
+        draw();
+      }
     };
   },()=>nightView(p,backTo));
 }
@@ -221,9 +244,8 @@ function evening(minutes){
     if(chapter.kind==='chart'){
       try{
         const data=await nightData(p);if(g!==generation)return;
-        const c=elm('canvas','',layer),seq=data.capture;let prev=-1;
-        const paint=()=>{const i=Math.min(seq.target.length-1,Math.floor(elapsed/duration*seq.target.length));
-          if(i!==prev){drawNight(c,data,'capture',i,tr,name(p));prev=i;}};
+        const c=elm('canvas','',layer),seq=data.capture;
+        const paint=()=>drawNight(c,data,'capture',Math.min(1,elapsed/duration)*(seq.target.length-1),tr,name(p));
         paint();c.update=paint;present();
       }catch{if(g!==generation)return;failed=true;}
     }else if(chapter.url){
@@ -322,9 +344,10 @@ function destinationFor(obj,options,capture,solar){
     options.find(o=>ids.includes(norm(o.id))||ids.includes(norm(o.target))||(o.id==='nucleus'&&ids.includes('M31')));
 }
 function discover(){
+  const returnToMenu=direct?null:main;
   const catalogs=new Map(),archive=new Map();
   function openPhoto(){
-    const p=current,g=clear(main,true);
+    const p=current,g=clear(returnToMenu,true);
     status(title(p),tr('Onderdelen opzoeken…','Finding features…'));
     Promise.all([cached(catalogs,p.id,()=>api(endpoint(p.id,'/discover')).catch(error=>{if(['400','404'].includes(error.message))return {objects:[]};throw error;})),image(poster(p))]).then(([data,img])=>{
       if(g!==generation)return;
@@ -332,7 +355,7 @@ function discover(){
       const solar=data.kind==='surface'||!!p.body;
       let index=0,zoomed=false;
       function guide(){
-        const session=clear(main,true),layer=elm('div','scene');
+        const session=clear(returnToMenu,true),layer=elm('div','scene');
         const field=elm('div','guide-camera',layer);
         const photo=img.isConnected?img.cloneNode():img;field.append(photo);
         const ring=elm('div','guide-ring',layer);ring.hidden=!objects.length;
@@ -350,7 +373,7 @@ function discover(){
           field.style.transform='translate('+left+'px,'+top+'px) scale('+z+')';
           ring.style.transform='translate('+(left+x*dw*z)+'px,'+(top+y*dh*z)+'px) translate(-50%,-50%)';
           const controls=tr('↑  Inzoomen    ↓  Overzicht','↑  Zoom in    ↓  Overview');
-          if(!point){status(title(p),tr('Geen benoemde onderdelen in deze opname.','No named features in this capture.')+'    '+tr('Terug  Verken','Back  Explore'));return;}
+          if(!point){status(title(p),tr('Geen benoemde onderdelen in deze opname.','No named features in this capture.')+'    '+(direct?tr('Terug  Details','Back  Details'):tr('Terug  Verken','Back  Explore')));return;}
           const trip=destinationFor(point,options,p,solar);
           const heading=(text(point.name)||point.id)+' · '+text(point.type)+' · '+(index+1)+'/'+objects.length;
           const coordinates=Number.isFinite(point.ra)&&Number.isFinite(point.dec)
@@ -396,7 +419,7 @@ function discover(){
         };
       }
       guide();
-    }).catch(()=>{if(g===generation)problem(tr('Opname niet beschikbaar','Capture unavailable'),main,openPhoto);});
+    }).catch(()=>{if(g===generation)problem(tr('Opname niet beschikbaar','Capture unavailable'),returnToMenu,openPhoto);});
   }
   openPhoto();
 }

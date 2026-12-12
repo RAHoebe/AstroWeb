@@ -9,7 +9,7 @@ from . import external_http
 
 from .hubble import HEIGHT, WIDTH, encode
 from .journey import smooth, disk_in_photo
-from .camera import FocusZoom
+from .camera import FlightImage, FocusZoom, ease
 
 LOCK = threading.Lock()
 CASSINI = "NASA/JPL/Space Science Institute"
@@ -99,9 +99,9 @@ def frames(photo, image, focus, keep_edges=False):
         t=i/287
         fade=smooth((t-.22)/.23)
         if fade<1:
-            source=view(photo,(.5,.5),.16*smooth(t/.45))
+            source=view(photo,(.5,.5),.16*ease(t/.45))
         if fade>0:
-            destination=view(image,focus,(1.5 if keep_edges else .6)*smooth((t-.40)/.52),keep_edges)
+            destination=view(image,focus,(1.5 if keep_edges else .6)*ease((t-.40)/.52),keep_edges)
         if fade<=0:
             yield source
         elif fade>=1:
@@ -203,20 +203,22 @@ def saturn_frames(photo, overview, detail=None, focus=None):
         margin = np.minimum(target,[width,height]-target)
         cover = max(WIDTH/(2*margin[0]),HEIGHT/(2*margin[1]))
         closeup = FocusZoom(target,target,cover,cover*1.24,WIDTH,HEIGHT)
+    own = FlightImage(photo)
+    rings = FlightImage(overview)
     for i in range(336):
         phase = i/335
-        _,cam = camera.at(smooth((phase-.05)/(.69 if detail is not None else .85)))
+        _,cam = camera.at(ease((phase-.05)/(.69 if detail is not None else .85)))
         fade = smooth((phase-.22)/.24)
         archive_fade = smooth((phase-.64)/.17) if detail is not None else 0.
         if archive_fade<1:
             if fade<1:
-                original = cv2.warpPerspective(photo,cam,(WIDTH,HEIGHT))
+                original = own.project(cam,(WIDTH,HEIGHT))
             if fade>0:
-                wide = cv2.warpPerspective(overview,cam@registration,(WIDTH,HEIGHT))
+                wide = rings.project(cam@registration,(WIDTH,HEIGHT))
             scene = (original if fade<=0 else wide if fade>=1 else
                      cv2.addWeighted(original,1-fade,wide,fade,0))
         if archive_fade>0:
-            _,cam_close = closeup.at(smooth((phase-.63)/.31))
+            _,cam_close = closeup.at(ease((phase-.63)/.31))
             archive = cv2.warpPerspective(detail,cam_close,(WIDTH,HEIGHT))
             scene = archive if archive_fade>=1 else cv2.addWeighted(scene,1-archive_fade,archive,archive_fade,0)
         yield scene
@@ -289,12 +291,14 @@ def aligned_limb_frames(photo,image,focus):
     yy,xx=np.ogrid[:h,:w]
     edge=np.minimum(np.minimum(yy,h-1-yy),np.minimum(xx,w-1-xx))
     mask=np.uint8(255*np.clip(edge/35,0,1))
+    own = FlightImage(photo)
+    solar = FlightImage(image)
     for i in range(288):
-        phase=i/287;_,cam=camera.at(smooth((phase-.08)/.85))
-        source=cv2.warpPerspective(photo,cam@registration,(WIDTH,HEIGHT))
+        phase=i/287;_,cam=camera.at(ease((phase-.08)/.85))
+        source=own.project(cam@registration,(WIDTH,HEIGHT))
         fade=smooth((phase-.25)/.5)
         if fade<=0:yield source;continue
-        dest=cv2.warpPerspective(image,cam,(WIDTH,HEIGHT))
+        dest=solar.project(cam,(WIDTH,HEIGHT))
         alpha=cv2.warpPerspective(mask,cam,(WIDTH,HEIGHT)).astype(np.float32)*(fade/255)
         # Fade the full photosphere uniformly. A spatially varying source
         # weight would imprint the rectangular boundary of this cropped image.
@@ -319,7 +323,7 @@ def movie_spec(store,record,ident):
         version = ("saturn-rings-v1" if saturn else "limb-registered-v6" if ident=="NHQ202404080107"
                    else "separate-moon-v1" if ident==ENCELADUS else "solar-tour-v1")
         signature = (version,item,record["sha256"]["final"])
-    key=hashlib.sha256(str(signature).encode()).hexdigest()[:20]
+    key=hashlib.sha256(str(("filtered-flight-v2",signature)).encode()).hexdigest()[:20]
     folder=store.path(f"objects/{record.get('storage_id',record['id'])}/solar-system")
     return folder/(key+".mp4"), item
 

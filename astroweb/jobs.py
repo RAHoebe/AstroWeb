@@ -36,6 +36,8 @@ class JobQueue:
             raise RuntimeError("AstroWeb gebruikt deze datamap al / this data directory already has a running AstroWeb worker") from None
         self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="astro-render")
         self.luna_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="astro-luna")
+        from .comparison_quality import Selection
+        self.comparisons = Selection(store)
         self.luna_guide_work = set()
         self.lock = threading.RLock()
         self.futures = {}
@@ -488,4 +490,5 @@ class JobQueue:
             self.retry_thread.join(timeout=2)
         self.executor.shutdown(wait=True)
         self.luna_executor.shutdown(wait=True)
+        self.comparisons.shutdown()
         self.worker_lock.close()

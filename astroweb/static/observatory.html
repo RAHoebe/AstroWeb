@@ -5,11 +5,12 @@
   <meta name="theme-color" content="#180f14"><title>AstroWeb · Observatorium</title>
   <link rel="icon" href="/static/icon.svg"><link rel="stylesheet" href="/static/observatory.css">
   <script type="module" src="/static/observatory.js"></script>
+<link rel="stylesheet" href="/static/navigation.css">
 </head>
 <body>
 <img id="obs-backdrop" alt="" aria-hidden="true"><div class="veil"></div>
 <header class="obs-header"><a class="brand" href="/">ASTRO<span>WEB</span></a><span data-i18n="observatory">Observatorium</span>
-  <nav><button data-lang="nl">NL</button><button data-lang="en">EN</button><a id="obs-return" href="/" data-i18n="backGallery">Terug naar de galerij</a></nav>
+  <nav class="collection-switch" data-i18n-aria="collectionViews"><a href="/atlas" data-i18n="collectionAtlas">Hemelatlas</a><a href="/panorama" data-i18n="nightPanorama">Nachtpanorama</a></nav><nav><button data-lang="nl">NL</button><button data-lang="en">EN</button><a id="obs-return" href="/" data-i18n="backGallery">Terug naar de galerij</a></nav>
 </header>
 <main>
   <section id="obs-startup" role="status"><div class="spinner"></div><p id="obs-startup-status" data-i18n="loading">De sterren komen in beeld…</p><button id="obs-startup-retry" data-i18n="retry" hidden>Opnieuw proberen</button></section>

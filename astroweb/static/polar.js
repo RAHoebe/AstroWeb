@@ -4,7 +4,7 @@ const $=id=>document.getElementById(id);
 const canvas=$('polar-canvas'),context=canvas.getContext('2d'),reduced=matchMedia('(prefers-reduced-motion: reduce)');
 let data=null,promise=null,progress=0,centred=false,anim=0,last=0,visible=false;
 const rad=Math.PI/180;
-let years=0,clock=0,clockStart=0;
+let years=0,clock=0,clockStart=0,starCache=null;
 function skyAt(vec,epoch){
   const dt=epoch-2000;
   const x=vec[0]+dt*vec[3], y=vec[1]+dt*vec[4], z=vec[2]+dt*vec[5];
@@ -69,11 +69,17 @@ export function drawPolar(){
   for(let hr=0;hr<24;hr+=2){const [x,y]=project(position(hr*15,0,side));c.beginPath();c.moveTo(cx,cy);c.lineTo(x,y);c.stroke();}
   c.setLineDash([]);c.strokeStyle='#8bacc979';c.lineWidth=1;
   const stars=new Map(),names=[];
-  for(const [hip,ra0,dec0,mag,name] of data.stars){
-    const vec=data.motion[hip];
-    const [ra,dec]=vec?skyAt(vec,data.epoch+years):[ra0,dec0];
-    if(dec*side<0)continue;
-    const [x,y]=project(position(ra,dec,side));stars.set(hip,[x,y]);
+  if(!starCache||starCache.years!==years||starCache.side!==side){
+    const points=[];
+    for(const [hip,ra0,dec0,mag,name] of data.stars){
+      const vec=data.motion[hip];
+      const [ra,dec]=vec?skyAt(vec,data.epoch+years):[ra0,dec0];
+      if(dec*side>=0)points.push({hip,mag,name,vec,xy:position(ra,dec,side)});
+    }
+    starCache={years,side,points};
+  }
+  for(const {hip,mag,name,vec,xy} of starCache.points){
+    const [x,y]=project(xy);stars.set(hip,[x,y]);
     if(x < -10||x>w+10||y < -10||y>h+10)continue;
     if(vec&&years&&$('epoch-trails').checked){
       const initial=skyAt(vec,data.epoch),start=project(position(...initial,side));
@@ -122,6 +128,7 @@ export function drawPolar(){
   for(let hr=0;hr<24;hr+=2){const p=position(hr*15,0,side),x=cx+p[0]*(r+13),y=cy+p[1]*(r+13);c.textAlign='center';c.fillText(hr+'h',x,y);}
   c.textAlign='left';const boxes=[];
   for(const label of names.sort((a,b)=>a.priority-b.priority)){
+    if(label.x<0||label.x>w||label.y<0||label.y>h)continue;
     const x=label.x+7,y=label.y-8,tw=c.measureText(label.text).width;
     if(x<4||x+tw>w-4||y<6||y>h-8||boxes.some(b=>x<b.x+b.w+5&&x+tw>b.x-5&&Math.abs(y-b.y)<14))continue;
     boxes.push({x,y,w:tw});c.lineWidth=3;c.strokeStyle='#12192d';c.strokeText(label.text,x,y);

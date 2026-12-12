@@ -52,27 +52,71 @@ function galleryEdgeGray(image){
   image.parentElement.style.backgroundColor=`rgb(${gray}, ${gray}, ${gray})`;
 }
 
+const gallerySearch=$('gallery-search');
+const filterButtons=[...document.querySelectorAll('.collection-filters button')];
+function searchKey(value){
+  return String(value).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');
+}
+function filterGallery(){
+  const query=searchKey(gallerySearch.value);
+  const kind=filterButtons.find(button=>button.getAttribute('aria-pressed')==='true').dataset.kind;
+  let shown=0;
+  for(const card of $('gallery-grid').querySelectorAll('.gallery-card')){
+    const match=(kind==='all'||card.dataset.kind===kind)&&card.dataset.search.includes(query);
+    card.hidden=!match;
+    if(match)shown++;
+    else if(card.classList.contains('playing')){
+      card.querySelector('video').pause();
+      card.classList.remove('playing');
+    }
+  }
+  $('gallery-no-match').hidden=shown>0||!state.objects.length;
+  document.querySelector('.gallery-hint').hidden=!shown;
+  $('gallery-count').textContent=String(shown).padStart(2,'0')+' '+t(shown===1?'filmSingular':'films');
+}
+for(const button of filterButtons)button.addEventListener('click',()=>{
+  for(const item of filterButtons)item.setAttribute('aria-pressed',String(item===button));
+  filterGallery();
+});
+gallerySearch.addEventListener('input',filterGallery);
+
+function displayName(object){
+  const title=local(object.metadata.name);
+  const catalog=searchKey(object.catalog_id||object.id);
+  const parts=title.split('·').map(part=>part.trim()).filter(part=>searchKey(part)!==catalog);
+  return parts.join(' · ')||title;
+}
 function buildGallery(){
   const grid=$('gallery-grid');observer.disconnect();grid.querySelectorAll('video').forEach(video=>video.pause());grid.replaceChildren();
-  const count=state.objects.length;$('gallery-count').textContent=String(count).padStart(2,'0')+' '+t(count===1?'filmSingular':'films');
+  const count=state.objects.length;
+  gallerySearch.placeholder=t('gallerySearch');
+  document.querySelector('.gallery-tools').hidden=!count;
   $('hero-play').disabled=!count;
-  if(!count){grid.append(node('div','empty-state',t('emptyGallery')));return;}
+  if(!count){grid.append(node('div','empty-state',t('emptyGallery')));filterGallery();return;}
   let hero=state.objects.find(o=>o.id===featuredId);
-  if(!hero){hero=state.objects[Math.floor(Math.random()*count)];featuredId=hero.id;}$('hero-image').src=hero.poster;$('hero-name').textContent=local(hero.metadata.name);$('hero-id').textContent=captureLabel(hero);
+  if(!hero){hero=state.objects[Math.floor(Math.random()*count)];featuredId=hero.id;}$('hero-image').src=hero.poster;$('hero-name').textContent=displayName(hero);$('hero-id').textContent=captureLabel(hero);
   state.objects.forEach(object=>{
     const card=node('a','gallery-card');card.href='/viewer/'+encodeURIComponent(object.id);card.setAttribute('aria-label',t('openFilm')+' · '+local(object.metadata.name));
+    const meta=object.metadata;
+    card.dataset.kind=object.capture_kind?'landscape':object.body?'solar':'deep';
+    card.dataset.search=[captureLabel(object),meta.name.nl,meta.name.en,meta.constellation?.nl,meta.constellation?.en,
+      meta.type?.nl,meta.type?.en,...(meta.aliases||[])].filter(Boolean).map(searchKey).join(' ');
     const media=node('div','card-media'), image=node('img'), video=node('video');
     image.width=object.width;image.height=object.height;image.alt=local(object.metadata.name);image.loading='lazy';
     video.muted=true;video.loop=true;video.playsInline=true;video.preload='none';video.setAttribute('aria-hidden','true');
     media.append(image,video);
     image.addEventListener('load',()=>galleryEdgeGray(image),{once:true});
     image.src=object.poster;
-    const info=node('div','card-info');const category=node('div','card-type');category.append(node('span','',captureLabel(object)),node('span','',local(object.metadata.type)));info.append(category,node('h3','',local(object.metadata.name)),node('p','',local(object.metadata.summary)));
+    const info=node('div','card-info');const category=node('div','card-type');category.append(node('span','',captureLabel(object)),node('span','',local(object.metadata.type)));info.append(category,node('h3','',displayName(object)),node('p','',local(object.metadata.summary)));
     const tags=node('div','card-tags');const details=[object.capture_date?object.capture_date.slice(0,10):'',local(object.metadata.constellation),object.observation?.telescope,duration(object.observation?.integration)].filter(Boolean);details.forEach(text=>{const tag=node('span');tag.append(node('i'),document.createTextNode(text));tags.append(tag);});info.append(tags);card.append(media,info);
     async function play(){if(reducedMotion.matches||document.hidden)return;if(!video.src)video.src=object.preview||object.video;try{await video.play();if(card.matches(':hover')||document.activeElement===card)card.classList.add('playing');else video.pause();}catch{card.classList.remove('playing');}}
     function pause(){video.pause();card.classList.remove('playing');}
     card.addEventListener('pointerenter',event=>{if(event.pointerType!=='touch')play();});card.addEventListener('pointerleave',pause);card.addEventListener('focus',play);card.addEventListener('blur',pause);card.addEventListener('click',pause);card.addEventListener('keydown',event=>{if(event.key===' '){event.preventDefault();card.click();}});grid.append(card);observer.observe(card);
   });
+  const kinds=new Set([...grid.children].map(card=>card.dataset.kind));
+  for(const button of filterButtons)button.hidden=button.dataset.kind!=='all'&&!kinds.has(button.dataset.kind);
+  document.querySelector('.collection-filters').hidden=kinds.size<=1;
+  filterGallery();
 }
 $('hero-play').addEventListener('click',()=>{const object=state.objects.find(o=>o.id===featuredId);if(object)openViewer(object);});
 const observer=new IntersectionObserver(entries=>entries.forEach(entry=>{if(!entry.isIntersecting){entry.target.querySelector('video')?.pause();entry.target.classList.remove('playing');}}));
@@ -116,13 +160,19 @@ function renderCaptureDates(object){
   select.value=object.id;select.disabled=captures.length<2;
 }
 $('capture-date-picker').addEventListener('change',e=>{
-  location.assign('/viewer/'+encodeURIComponent(e.target.value)+location.hash);
+  location.assign('/viewer/'+encodeURIComponent(e.target.value)+location.search+location.hash);
 });
 function renderViewerText(){
   renderNeighbours();renderCaptureDates(state.current);
-  const object=state.current,m=object.metadata,obs=object.observation||{};document.title=local(m.name)+' · AstroWeb';$('viewer-id').textContent=captureLabel(object)+' · '+local(m.type);$('viewer-title').textContent=local(m.name);$('viewer-description').textContent=local(m.description);$('viewer-original').alt=local(m.name);$('viewer-facts').replaceChildren();
+  const object=state.current,m=object.metadata,obs=object.observation||{};
+  document.title=local(m.name)+' · AstroWeb';
+  $('viewer-id').textContent=[captureLabel(object),local(m.type)].filter(Boolean).join(' · ');
+  $('viewer-description').textContent=local(m.description);
+  $('viewer-original').alt=local(m.name);
+  $('viewer-facts').replaceChildren();
   fact($('viewer-facts'),t('constellation'),local(m.constellation));fact($('viewer-facts'),t('catalogTarget'),m.target);fact($('viewer-facts'),t('integration'),duration(obs.integration));fact($('viewer-facts'),t('telescope'),obs.telescope);fact($('viewer-facts'),t('frames'),obs.frames);fact($('viewer-facts'),t('singleExposure'),obs.exposure?obs.exposure+' s':'');fact($('viewer-facts'),t('filter'),obs.filter);
   if(obs.date_obs){const stamp=new Intl.DateTimeFormat(language==='nl'?'nl-NL':'en-GB',{dateStyle:'medium',timeStyle:'short',timeZone:obs.timezone||'UTC'}).format(new Date(obs.date_obs));fact($('viewer-facts'),t(obs.time_source==='filename'?'observedAtFilename':'observedAt'),stamp+' · '+(obs.timezone||'UTC'));}
+  $('viewer-title').textContent=displayName(object);
   $('viewer-sources').replaceChildren();const links=[...(m.sources||[])];if(m.external&&!links.some(link=>link.url===m.external.url))links.push({label:m.external.provider,url:m.external.url});for(const link of links){if(!/^https:\/\//.test(link.url))continue;const a=node('a','',link.label+' ↗');a.href=link.url;a.target='_blank';a.rel='noopener noreferrer';$('viewer-sources').append(a);}
   $('external-description').replaceChildren();
   if(m.external){const ext=m.external;const details=node('details','external-block');details.append(node('summary','',t('nasaMore')));const text=local(ext.text);details.append(node('p','',text||t('untranslated')));if(language==='nl'&&ext.translation==='machine')details.append(node('p','small',t('machineTranslation')));details.append(node('p','small',ext.credit+' · '+t('fetchedAt')+' '+formatDate(ext.fetched_at)));$('external-description').append(details);}
@@ -133,7 +183,8 @@ async function loadViewer(){
   try{object=await api('/api/objects/'+location.pathname.split('/').pop());}
   catch(e){$('viewer-title').textContent=errorText(e);return;}
   state.current=object;
-  for(const name of ['mosaic','space','cosmic','solar','explorer'])$('exploration-'+name).hidden=!object.explorations?.[name];
+  $('viewer').style.setProperty('--capture-poster','url("/media/'+encodeURIComponent(object.id)+'/poster")');
+  for(const name of embeddedViews)$('exploration-'+name).hidden=!object.explorations?.[name];
   if(object.alignment_pending)watchViewerAlignment(object.id);
   $('hubble-tab').hidden=!object.hubble_available;
   if(object.body){
@@ -160,19 +211,20 @@ async function loadViewer(){
   setComparisonObject(object.id);
   $('environment-tab').hidden=!object.environment_available;
   configureGalaxy(object.galaxy,object.metadata.name);
+  document.querySelector('[data-view="film"]').hidden=!object.video;
   $('download-movie').hidden=!object.video;
   if(object.video)$('download-movie').href=object.video+(object.video.includes('?')?'&':'?')+'download=1';
   $('download-original').href=object.final+'?download=1';
   if(object.capture_kind){
     $('capture-panorama').hidden=false;
     $('capture-panorama').href='/panorama?capture='+encodeURIComponent(object.id);
-    for(const tab of document.querySelectorAll('[data-view]'))tab.hidden=!['film','original'].includes(tab.dataset.view);
+    for(const tab of document.querySelectorAll('[data-view]'))tab.hidden=tab.hidden||!['film','original'].includes(tab.dataset.view);
     $('ir-toggle').closest('label').hidden=true;
   }
   renderViewerText();
   const tab=location.hash.slice(1);
   const requested=query.has('discover')&&tab==='original'?'discover':object.body&&tab==='hubble'?'solar-system':tab;
-  selectTab([...document.querySelectorAll('[data-view]:not([hidden])')].some(el=>el.dataset.view===requested)?requested:'film');
+  selectTab(requested);
   if(object.video&&!$('film-panel').hidden&&!reducedMotion.matches)$('viewer-video').play().catch(()=>{});}
 function watchViewerAlignment(id,attempt=0){
   if(attempt>=36)return;
@@ -182,17 +234,65 @@ function watchViewerAlignment(id,attempt=0){
     try{
       const updated=await api('/api/objects/'+encodeURIComponent(id));
       state.current.explorations=updated.explorations;
-      for(const name of ['mosaic','space','cosmic','solar','explorer'])$('exploration-'+name).hidden=!updated.explorations?.[name];
+      for(const name of embeddedViews)$('exploration-'+name).hidden=!updated.explorations?.[name];
+      updateGroups();
       if(updated.alignment_pending)watchViewerAlignment(id,attempt+1);
     }catch{/* A failed optional refresh must not interrupt the current film. */}
   },5000);
 }
+const viewGroups=[...document.querySelectorAll('.view-groups [data-group]')];
+const lastViews=new Map();
+const availableTabs=container=>[...container.querySelectorAll('[data-view]:not([hidden])')];
+function updateGroups(){
+  for(const group of viewGroups){
+    const list=$(group.getAttribute('aria-controls'));
+    group.hidden=availableTabs(list).length===0;
+    group.setAttribute('aria-pressed',String(!list.hidden));
+  }
+  document.querySelector('.view-groups').hidden=viewGroups.filter(group=>!group.hidden).length<2;
+}
+for(const group of viewGroups){
+  group.addEventListener('click',()=>{
+    const list=$(group.getAttribute('aria-controls'));
+    if(!list.hidden)return;
+    const tabs=availableTabs(list);
+    const next=tabs.find(tab=>tab.dataset.view===lastViews.get(list.id))||tabs[0];
+    if(next)selectTab(next.dataset.view);
+  });
+}
+const compactViewer=matchMedia('(max-width:849px)');
+function showInfo(visible){
+  $('info-toggle').setAttribute('aria-expanded',String(visible));
+  $('viewer').classList.toggle('focus-view',!visible);
+  $('capture-info').hidden=!visible;
+  window.dispatchEvent(new Event('resize'));
+}
+$('info-toggle').addEventListener('click',()=>showInfo($('capture-info').hidden));
+compactViewer.addEventListener('change',()=>{if(viewerRoute&&compactViewer.matches)showInfo(true);});
+const embeddedViews=new Set(['mosaic','space','cosmic','solar','explorer']);
+function panelFor(name){
+  if(embeddedViews.has(name))return 'exploration';
+  if(name==='solar-system')return 'hubble';
+  return name==='discover'?'original':name;
+}
 function selectTab(name){
   if(!state.current)return;
-  const exploration=['mosaic','space','cosmic','solar','explorer'].includes(name);
-  const activePanel=exploration?'exploration':({'solar-system':'hubble',discover:'original'}[name]||name);
+  const tabs=availableTabs($('viewer'));
+  const current=tabs.find(tab=>tab.dataset.view===name)||tabs[0];
+  if(!current)return;
+  name=current.dataset.view;
+  const group=current.closest('.viewer-tabs');
+  for(const list of document.querySelectorAll('.viewer-tabs'))list.hidden=list!==group;
+  lastViews.set(group.id,name);
+  updateGroups();
+  const activePanel=panelFor(name);
+  const exploration=activePanel==='exploration';
   for(const tab of document.querySelectorAll('[data-view]')){
     const selected=tab.dataset.view===name;
+    const panel=panelFor(tab.dataset.view);
+    tab.id ||= 'tab-'+tab.dataset.view;
+    tab.setAttribute('aria-controls',panel+'-panel');
+    if(selected)$(panel+'-panel').setAttribute('aria-labelledby',tab.id);
     tab.setAttribute('aria-selected',String(selected));
     tab.tabIndex=selected?0:-1;
   }
@@ -234,12 +334,24 @@ function selectTab(name){
   if(name!=='film')$('viewer-video').pause();if(name!=='sky')sky.pause();else sky.load(state.current,api);}
 window.addEventListener('hashchange',()=>{
   if(!viewerRoute||!state.current)return;
-  const tab=[...document.querySelectorAll('[data-view]:not([hidden])')].find(el=>el.dataset.view===location.hash.slice(1));
-  selectTab(tab?.dataset.view||'film');
+  selectTab(location.hash.slice(1));
 });
 window.addEventListener('message',event=>{if(event.origin===location.origin&&event.source===$('exploration-frame').contentWindow&&event.data?.type==='astroweb-close-exploration')selectTab('film');});
 $('exploration-frame').addEventListener('load',()=>{const frame=$('exploration-frame');frame.contentWindow?.postMessage({type:'astroweb-active',active:!$('exploration-panel').hidden},location.origin);frame.contentWindow?.postMessage({type:'astroweb-language',language},location.origin);});
-document.querySelectorAll('[data-view]').forEach(tab=>{tab.addEventListener('click',()=>selectTab(tab.dataset.view));tab.addEventListener('keydown',event=>{if(!['ArrowRight','ArrowLeft','Home','End'].includes(event.key))return;event.preventDefault();const tabs=[...document.querySelectorAll('[data-view]:not([hidden])')],index=tabs.indexOf(tab);const next=event.key==='Home'?0:event.key==='End'?tabs.length-1:(index+(event.key==='ArrowRight'?1:-1)+tabs.length)%tabs.length;tabs[next].focus();selectTab(tabs[next].dataset.view);});});
+document.querySelectorAll('[data-view]').forEach(tab=>{
+  tab.addEventListener('click',()=>selectTab(tab.dataset.view));
+  tab.addEventListener('keydown',event=>{
+    if(!['ArrowRight','ArrowLeft','Home','End'].includes(event.key))return;
+    event.preventDefault();
+    const tabs=availableTabs(tab.closest('.viewer-tabs'));
+    let index=tabs.indexOf(tab)+(event.key==='ArrowRight'?1:-1);
+    if(event.key==='Home')index=0;
+    if(event.key==='End')index=tabs.length-1;
+    const next=tabs[(index+tabs.length)%tabs.length];
+    next.focus();
+    selectTab(next.dataset.view);
+  });
+});
 const originalStage=$('original-stage'),originalImage=$('viewer-original');
 let photoZoom=1, photoX=0, photoY=0, photoDrag=null;
 function showPhysicalScale(w,h,width,height){
@@ -1442,6 +1554,7 @@ function showVersions(){
   const newlyRendered=list.dataset.capture===capture && newest && !Array.from(list.options).some(option=>option.value===newest.id);
   list.dataset.signature=signature;list.dataset.capture=capture;
   $('versions-section').hidden=!versions.length;
+  document.querySelector('.studio-jumps [href="#versions-section"]').hidden=!versions.length;
   list.replaceChildren();
   versions.forEach((v,i)=>{
     const date=new Date(v.created_at).toLocaleString(language==='nl'?'nl-NL':'en-GB');

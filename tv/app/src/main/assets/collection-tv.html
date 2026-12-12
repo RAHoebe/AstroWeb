@@ -158,12 +158,15 @@ function visit(){
     turn=wrap(((portrait?-Math.PI/2:0)-Math.atan2(dy,dx))/(2*Math.PI))*2*Math.PI;
     end=clamp(.95*Math.min(w/Math.max(1,portrait?fh:fw),h/Math.max(1,portrait?fw:fh)),1,512);
   }
-  const start=performance.now(),duration=matchMedia('(prefers-reduced-motion: reduce)').matches?0:1550;
+  const duration=matchMedia('(prefers-reduced-motion: reduce)').matches?0:
+    clamp(1150+350*Math.abs(Math.log2(end/origin[2])),1450,3600);
+  const start=performance.now();
   function tick(now){
     if(serial!==token)return;
     const t=duration?clamp((now-start)/duration,0,1):1,e=t*t*(3-2*t);
     z=origin[2]*Math.pow(end/origin[2],e);cx=f.center[0]-wrap(f.center[0]-origin[0])*(1-e)*origin[2]/z;
-    cy=f.center[1]-(f.center[1]-origin[1])*(1-e)*origin[2]/z;angle=turn*e;blend=clamp((t-.73)/.27,0,1);
+    cy=f.center[1]-(f.center[1]-origin[1])*(1-e)*origin[2]/z;const roll=clamp((t-.18)/.68,0,1),fade=clamp((t-.73)/.27,0,1);
+    angle=turn*roll*roll*(3-2*roll);blend=fade*fade*(3-2*fade);
     if(t>=1){phaseTo('photo');$('credit').hidden=true;feedback();
       if(!photo&&!originalError)message(text('Origineel laden…','Loading original…'));}
     draw();if(t<1)animation=requestAnimationFrame(tick);

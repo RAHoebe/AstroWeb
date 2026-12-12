@@ -102,3 +102,14 @@ def test_off_centre_solar_disk_lands_on_projected_position():
         y,x=np.nonzero(scene[:,:,0]>50)
         np.testing.assert_allclose([x.mean(),y.mean()],target,atol=1.7)
     _,r=journey.disk_in_photo(photo[:85]);assert r is None
+
+def test_solar_inset_keeps_the_stars_outside_the_disk():
+    import cv2
+    from astroweb import journey
+
+    photo = np.zeros((180,180,3), np.uint8)
+    cv2.circle(photo, (90,90), 65, (210,210,210), -1)
+    scene = np.full((journey.HEIGHT,journey.WIDTH,3), 34, np.uint8)
+    journey.solar_inset(scene, photo, np.array([90.,90.]), 65, 20, np.array([640.,360.]), 1)
+    assert scene[360,640,0] == 210
+    assert scene[130,410,0] == 34

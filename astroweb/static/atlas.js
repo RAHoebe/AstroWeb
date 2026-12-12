@@ -109,12 +109,12 @@ export function configureGalaxy(data,name){
 export function openGalaxy(){
   if(!image.src){image.onload=drawGalaxy;image.src='/static/galaxy-face-on.webp';}
   drawGalaxy();
-  if(!progress&&!reduced.matches)animate();
+  if(!progress&&!reduced.matches&&!document.documentElement.dataset.chart)animate();
 }
 $('galaxy-play').addEventListener('click',()=>playing?stopGalaxy():animate());
 $('galaxy-time').addEventListener('input',e=>{
-  const next=Number(e.target.value)/1000;
-  stopGalaxy();progress=next;drawGalaxy();
+  progress=Number(e.target.value)/1000;
+  stopGalaxy();
 });
 document.addEventListener('visibilitychange',()=>{if(document.hidden)stopGalaxy();});
 reduced.addEventListener('change',()=>{if(reduced.matches)stopGalaxy();});

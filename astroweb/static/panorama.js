@@ -73,24 +73,64 @@ function draw(){
   if(flight?.blend>0){
     const photo=loadPoster(flight.pin.target);
     if(photo.naturalWidth){
-      ctx.save();ctx.globalAlpha=flight.blend;
+      ctx.save();ctx.globalAlpha=flight.blend;ctx.imageSmoothingQuality='high';
       ctx.fillStyle='#05060a';ctx.fillRect(0,0,w,h);
       const fit=Math.min(w/photo.naturalWidth,h/photo.naturalHeight);
       const pw=photo.naturalWidth*fit,ph=photo.naturalHeight*fit;
       ctx.drawImage(photo,(w-pw)/2,(h-ph)/2,pw,ph);ctx.restore();
     }
   }
-  links.forEach((link,i)=>{
-    const pin=scene.pins[i];
-    let dx=pin.x-x;
-    if(scene.wrap)dx-=Math.round(dx);
-    const px=w/2+sw*dx,py=top+sh*pin.y;
-    link.hidden=!!flight||!$('pano-labels').checked||px<0||px>w||py<0||py>h;
-    link.style.left=px+'px';link.style.top=py+'px';
-    link.classList.toggle('pano-pin-left',px>w*.63);
-  });
+  placeLabels(w,h,sw,sh,top,selected);
   $('pano-zoom').textContent=zoom.toFixed(1)+'×';
   $('pano-out').disabled=zoom<=1;$('pano-in').disabled=zoom>=8;
+}
+// Reserve the selected photograph first. When neighbouring labels compete
+// for space, keep the dot on its sky coordinate and move the caption only.
+function placeLabels(w,h,sw,sh,top,selected){
+  const anchors=[];
+  links.forEach((link,i)=>{
+    const pin=scene.pins[i];
+    const dx=scene.wrap?shortest(pin.x-x):pin.x-x;
+    const px=w/2+sw*dx,py=top+sh*pin.y;
+    link.hidden=!!flight||!$('pano-labels').checked||px<0||px>w||py<0||py>h;
+    if(!link.hidden)anchors.push({link,px,py,priority:pin.target===selected});
+  });
+  const taken=[];
+  const maxWidth=Math.max(90,Math.min(260,w*.52));
+  ctx.save();
+  ctx.font='12px "Segoe UI", sans-serif';
+  ctx.strokeStyle='#ffcf9985';
+  ctx.lineWidth=1;
+  for(const {link,px,py} of anchors.sort((a,b)=>Number(b.priority)-Number(a.priority))){
+    const size=Math.min(maxWidth,Math.ceil(ctx.measureText(link.textContent).width)+19);
+    const offsets=[0,-29,29,-58,58,-87,87];
+    const candidates=px>w/2?[px-size-10,px+10]:[px+10,px-size-10];
+    let position;
+    for(const dy of offsets){
+      const cy=clamp(py+dy,15,h-15);
+      for(const start of candidates){
+        const left=clamp(start,4,w-size-4);
+        if(taken.some(b=>Math.abs(b.cy-cy)<27&&left<b.right+5&&left+size>b.left-5))continue;
+        if(anchors.some(a=>Math.abs(a.py-cy)<14&&a.px>left-4&&a.px<left+size+4))continue;
+        position={left,cy,right:left+size};
+        break;
+      }
+      if(position)break;
+    }
+    const box=position||{left:clamp(px+10,4,w-size-4),cy:clamp(py,15,h-15)};
+    if(!position&&taken.length){link.hidden=true;continue;}
+    taken.push({...box,right:box.left+size});
+    link.style.left=box.left+'px';
+    link.style.top=box.cy+'px';
+    link.style.width=size+'px';
+    ctx.beginPath();
+    ctx.moveTo(px,py);
+    ctx.lineTo(clamp(px,box.left,box.left+size),box.cy);
+    ctx.stroke();
+    ctx.fillStyle='#ffce96';
+    ctx.beginPath();ctx.arc(px,py,2.4,0,Math.PI*2);ctx.fill();
+  }
+  ctx.restore();
 }
 function hitAt(e){
   const r=canvas.getBoundingClientRect();
@@ -119,14 +159,16 @@ function visit(pin){
     const end=Math.min(w/Math.max(.01,width),h/Math.max(.01,height))*.94;
     const dx=shortest(pin.x-origin.x);
     const start=performance.now();
+    const duration=clamp(1150+350*Math.abs(Math.log2(end/origin.zoom)),1450,3600);
     function tick(now){
-      const t=clamp((now-start)/1650,0,1);
+      const t=clamp((now-start)/duration,0,1);
       const ease=t*t*(3-2*t);
       zoom=origin.zoom*Math.pow(end/origin.zoom,ease);
       // Interpolate the marker in screen space to keep it in frame during the approach.
       x=pin.x-dx*(1-ease)*origin.zoom/zoom;
       y=pin.y-(pin.y-origin.y)*(1-ease)*origin.zoom/zoom;
-      f.angle=angle*ease;
+      const roll=clamp((t-.18)/.68,0,1);
+      f.angle=angle*roll*roll*(3-2*roll);
       const fade=clamp((t-.74)/.24,0,1);f.blend=fade*fade*(3-2*fade);
       draw();
       if(t===1)location.assign(url);else f.frame=requestAnimationFrame(tick);
@@ -148,7 +190,12 @@ function languageUI(){
   if(!img)return;
   $('pano-heading').textContent=scene.name?local(scene.name):t('panoSkyTitle');
   document.title=$('pano-heading').textContent+' · AstroWeb';
-  links.forEach((link,i)=>{link.textContent=pinName(scene.pins[i]);});
+  links.forEach((link,i)=>{
+    const pin=scene.pins[i];
+    link.title=pinName(pin);
+    link.setAttribute('aria-label',link.title);
+    link.textContent=pin.detail?[pin.detail,local(pin.name)].join(' · '):local(pin.name);
+  });
   const jump=$('pano-jump'),value=jump.value;
   jump.replaceChildren(new Option(t('panoChoose'),''),...scene.pins.map(p=>new Option(pinName(p),p.target)));
   jump.value=value;

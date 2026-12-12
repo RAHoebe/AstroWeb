@@ -1,7 +1,9 @@
 // Moving maps share the NAS renderer's world coordinates and easing. Only the
 // camera uniforms change per frame. At rest the detailed NAS canvas takes over.
 function motionLayer(canvas,target,maxZoom,isPolar) {
-  const gl=canvas.getContext('webgl',{alpha:false,antialias:true,depth:false,stencil:false});
+  const options={alpha:false,antialias:true,depth:false,stencil:false};
+  const webgl2=canvas.getContext('webgl2',options);
+  const gl=webgl2||canvas.getContext('webgl',options);
   if(!gl)throw Error('No WebGL');
   const program=gl.createProgram();
   function shader(type,source) {
@@ -14,13 +16,17 @@ function motionLayer(canvas,target,maxZoom,isPolar) {
   shader(gl.FRAGMENT_SHADER,`precision mediump float;varying vec2 texCoord;uniform sampler2D photo;uniform int type;uniform vec4 tint;
     void main(){if(type==1){gl_FragColor=texture2D(photo,texCoord);}
     else if(type==2){float r=length(texCoord*2.-1.);if(r>1.)discard;gl_FragColor=mix(vec4(.14,.17,.29,1.),vec4(.05,.08,.16,1.),r);}
-    else{if(type==3 && distance(gl_PointCoord,vec2(.5))>.5)discard;gl_FragColor=tint;}} `);
+    else if(type==3){
+      float d=distance(gl_PointCoord,vec2(.5))*2.;
+      gl_FragColor=vec4(tint.rgb,1.-smoothstep(.42,1.,d));
+    }else gl_FragColor=tint;} `);
   gl.linkProgram(program);if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
   gl.useProgram(program);
   const pos=gl.getAttribLocation(program,'pos'),uv=gl.getAttribLocation(program,'uv');
   const uniform=n=>gl.getUniformLocation(program,n);
   const camera=uniform('camera'),diameter=uniform('diameter'),type=uniform('type'),tint=uniform('tint');
   const batches=[];gl.enableVertexAttribArray(pos);gl.enableVertexAttribArray(uv);
+  gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
   function batch(primitive,vertices,color,kind=0,size=1,texture=null) {
     if(!vertices.length)return;
     const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(vertices),gl.STATIC_DRAW);
@@ -30,22 +36,37 @@ function motionLayer(canvas,target,maxZoom,isPolar) {
     let tex=null;
     if(image){
       tex=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,tex);
-      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
       for(const axis of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,axis,gl.CLAMP_TO_EDGE);
       gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,image);
+      if(gl.getError()!==gl.NO_ERROR)throw Error('Map texture unavailable');
+      const powerOfTwo=n=>n>0&&(n&(n-1))===0;
+      if(webgl2||(powerOfTwo(image.width)&&powerOfTwo(image.height)))gl.generateMipmap(gl.TEXTURE_2D);
+      else gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
     }
     const coords=[[0,0],[1,0],[1,1],[0,1]],v=[];
     for(const i of [0,1,2,0,2,3])v.push(...p[i],...coords[i]);
     batch(gl.TRIANGLES,v,[1,1,1,1],disc?2:1,1,tex);
   }
   const marker=document.getElementById('motion-target');
-  function hide(){canvas.hidden=marker.hidden=true;}
+  let fadeTimer;
+  function hide(){
+    if(canvas.hidden)return;
+    clearTimeout(fadeTimer);
+    canvas.style.opacity=marker.style.opacity='0';
+    fadeTimer=setTimeout(()=>{canvas.hidden=marker.hidden=true;},220);
+  }
   function draw(step){
     if(gl.isContextLost()){hide();return false;}
     const w=innerWidth,h=innerHeight,ratio=Math.min(devicePixelRatio,1.5);
     const ww=Math.round(w*ratio),hh=Math.round(h*ratio);
     if(canvas.width!==ww||canvas.height!==hh){canvas.width=ww;canvas.height=hh;}
-    canvas.style.width=w+'px';canvas.style.height=h+'px';canvas.hidden=marker.hidden=false;
+    if(canvas.hidden||canvas.style.opacity==='0'){
+      clearTimeout(fadeTimer);
+      canvas.hidden=marker.hidden=false;
+      canvas.style.opacity=marker.style.opacity='1';
+    }
+    canvas.style.width=w+'px';canvas.style.height=h+'px';
     gl.viewport(0,0,ww,hh);gl.clearColor(.027,.04,.075,1);gl.clear(gl.COLOR_BUFFER_BIT);
     const t=step/8,e=t*t*(3-2*t),base=isPolar?Math.max(1,Math.min(w,h)/2-26):Math.min(w,h);
     const scale=base*Math.pow(maxZoom,e);

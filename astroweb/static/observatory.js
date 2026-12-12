@@ -209,7 +209,7 @@ function drawMosaic(w,h){
   ctx.drawImage(image,left,top,iw,ih);
   if(targetProgress>.02){
     const frame=data.captures[frameIndex];ctx.beginPath();frame.corners.forEach(([x,y],i)=>i?ctx.lineTo(left+x*iw,top+y*ih):ctx.moveTo(left+x*iw,top+y*ih));ctx.closePath();
-    ctx.strokeStyle='#ed998a99';ctx.lineWidth=1;ctx.stroke();
+    ctx.strokeStyle='#ed998a99';ctx.globalAlpha=ease(targetProgress/.3);ctx.lineWidth=1;ctx.stroke();
   }
   ctx.restore();
 }
@@ -435,16 +435,32 @@ function tick(now){
   const wasMoving=Math.abs(zoom-targetZoom)+Math.abs(progress-targetProgress)+Math.hypot(pan[0]-targetPan[0],pan[1]-targetPan[1])>.0001;
   if(playing&&data){
     clock+=dt;
-    if(mode==='space'){if(progress>.8)orbit+=dt*.12;targetProgress=Math.min(1,targetProgress+dt/4);}
+    if(mode==='space'){
+      orbit+=dt*.12*ease((progress-.74)/.26);
+      targetProgress=Math.min(1,targetProgress+dt/4);
+    }
     if(mode==='cosmic'){targetProgress=Math.min(1,targetProgress+dt/14);if(targetProgress===1){playing=false;sceneText();}}
     if(mode==='mosaic'){
-      targetProgress=ease(Math.min(1,clock/2));mosaicCamera();
-      if(clock>7){clock=0;frameIndex=(frameIndex+1)%data.captures.length;}
+      if(clock>=7){
+        clock-=7;
+        frameIndex=(frameIndex+1)%data.captures.length;
+      }
+      // Return to the whole mosaic before changing the highlighted panel.
+      targetProgress=ease(clock/2.5)*(1-ease((clock-4.5)/2.5));
+      mosaicCamera();
     }
-    if(mode==='solar'){targetZoom=1+.35*(1-Math.cos(clock*.22));if(clock>12){clock=0;referenceIndex=(referenceIndex+1)%Math.max(1,data.references.length);$('obs-solar-source').value=String(referenceIndex);refreshMarker();}}
+    if(mode==='solar'){
+      if(clock>=12){
+        clock-=12;
+        referenceIndex=(referenceIndex+1)%Math.max(1,data.references.length);
+        $('obs-solar-source').value=String(referenceIndex);
+        refreshMarker();
+      }
+      targetZoom=1+.35*(1-Math.cos(clock*Math.PI/6));
+    }
     if(mode==='planner'&&clock>4){clock=0;const best=data.best.map(d=>data.days.findIndex(v=>v.date===d));selectedDay=best[(best.indexOf(selectedDay)+1)%best.length]||0;renderCalendar();}
   }
-  const blend=reduced.matches?1:Math.min(1,dt*10||.15);zoom+=(targetZoom-zoom)*blend;progress+=(targetProgress-progress)*blend;pan=pan.map((v,i)=>v+(targetPan[i]-v)*blend);
+  const blend=reduced.matches?1:1-Math.exp(-11*(dt||1/60));zoom+=(targetZoom-zoom)*blend;progress+=(targetProgress-progress)*blend;pan=pan.map((v,i)=>v+(targetPan[i]-v)*blend);
   const [w,h]=dimensions();ctx.fillStyle='#09060a';ctx.fillRect(0,0,w,h);
   if(data&&mode==='mosaic')drawMosaic(w,h);
   if(data&&mode==='space')drawSpace(w,h);

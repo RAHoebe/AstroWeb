@@ -10,6 +10,7 @@ body{position:relative}canvas.map{display:block;width:100vw;height:100vh}#hud,#m
 #hud strong{color:#ffa997}#help{font-size:.86em;margin-top:4px}#credit{right:3%;bottom:2%;color:#dcc0b8;background:#24141bc9;padding:3px 6px;font-size:11px}
 #message{inset:0;display:grid;place-content:center;text-align:center;background:#180f14}#message:empty{display:none}
 #motion,#motion-target{position:absolute;top:0;left:0;pointer-events:none}
+@media(prefers-reduced-motion:no-preference){#motion,#motion-target{transition:opacity .2s ease-out}}
 #motion-target{will-change:transform;color:#ffe1a0}#motion-target::before{content:"";position:absolute;width:14px;height:14px;border:2px solid currentColor;border-radius:50%;transform:translate(-50%,-50%)}
 #motion-label{position:absolute;bottom:9px;left:10px;white-space:nowrap;padding:2px 5px;background:#11131edb;font-size:13px}
 </style>
@@ -83,7 +84,7 @@ function settle() {
 function slide(to) {
   const start=step,began=performance.now();destination=to;
   function tick(now){
-    const t=Math.min(1,(now-began)/240);
+    const t=Math.max(0,Math.min(1,(now-began)/300));
     step=start+(to-start)*t*t*(3-2*t);
     if(t>=1){settle();return;}
     movingFrame();animation=requestAnimationFrame(tick);
@@ -126,7 +127,7 @@ window.mapKey=function(key) {
   if(key==='in' || key==='out') {
     if(chart==='polar' && $('polar-time').disabled)return;
     const target=Math.max(0,Math.min(8,Math.round(previousTarget??step)+(key==='in'?1:-1)));
-    if(motion && !matchMedia('(prefers-reduced-motion: reduce)').matches){slide(target);return;}
+    if((motion||sky) && !matchMedia('(prefers-reduced-motion: reduce)').matches){slide(target);return;}
     step=target;
   }
   if(sky && (key==='previous'||key==='next')) sky.frame=Math.max(0,Math.min(sky.data.samples.length-1,Math.round(sky.frame)+(key==='next'?1:-1)));

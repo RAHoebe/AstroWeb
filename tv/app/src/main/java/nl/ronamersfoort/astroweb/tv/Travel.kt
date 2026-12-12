@@ -19,6 +19,10 @@ import coil.compose.AsyncImage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 
+// Interactive journeys and video destinations share the same focus and return path.
+private data class DestinationRow(val id:String, val title:Words, val clip:Trip?=null)
+private fun Trip.row() = DestinationRow(id,name,this)
+
 private data class Choices(val items: List<Trip> = emptyList(), val busy: Boolean = true, val error: Boolean = false)
 
 @Composable private fun choices(loadKey: String, attempt: Int, fetch: suspend () -> List<Trip>): Choices {
@@ -30,26 +34,39 @@ private data class Choices(val items: List<Trip> = emptyList(), val busy: Boolea
     }.value
 }
 
-@Composable internal fun Travel(p: Photo, en: Boolean, foreground: Boolean, openSky:Boolean=false, leave: () -> Unit) {
+@Composable internal fun Travel(p: Photo, en: Boolean, foreground: Boolean, entry:String, leave: () -> Unit) {
     var attempt by remember { mutableIntStateOf(0) }
     val sky=choices(p.id,attempt) { listOfNotNull(skyTrip(p.id)) }
     val solar=p.catalog.uppercase() in setOf("SUN","MOON","MERCURY","VENUS","MARS","JUPITER","SATURN","URANUS","NEPTUNE")
     val hubble=choices(p.id,attempt) { if(p.hasHubble||solar) hubbleTrips(p.id,solar) else emptyList() }
-    var selection by rememberSaveable(p.id) { mutableStateOf("journey") }
-    var watching by rememberSaveable(p.id) { mutableStateOf(openSky) }
-    val list=sky.items+hubble.items
+    val extras=remember(p) {
+        buildList {
+            if("cosmic" in p.explorations) add(DestinationRow("cosmic",Words("Lichtreis","Light journey")))
+            if("space" in p.explorations) add(DestinationRow("space",Words("Sterren in 3D","Stars in 3D")))
+        }
+    }
+    var selection by rememberSaveable(p.id) { mutableStateOf(extras.find { it.id==entry }?.id ?: "journey") }
+    var watching by rememberSaveable(p.id) { mutableStateOf(entry=="skyjourney" || extras.any { it.id==entry }) }
+    val list=sky.items.map { it.row() }+extras+hubble.items.map { it.row() }
     val active=list.find { it.id==selection }
     val fallback=remember { FocusRequester() }
-    val requesters=remember(list) { list.associate { it.id to FocusRequester() } }
+    val requesters=remember(p.id) { mutableMapOf<String,FocusRequester>() }
+    for (trip in list) requesters.getOrPut(trip.id) { FocusRequester() }
     val scroll=rememberScrollState()
     if (watching && active!=null) {
-        JourneyPlayer(active,en,foreground) { watching=false }
+        if (active.clip==null) {
+            RemoteCanvas("observatory.html",p.id,active.id,en,foreground=foreground,leave={watching=false})
+        } else JourneyPlayer(active.clip,en,foreground) { watching=false }
         return
     }
     BackHandler { leave() }
+    var focused by remember(watching) { mutableStateOf(false) }
     LaunchedEffect(sky.busy, hubble.busy, watching) {
-        if (watching || sky.busy || hubble.busy) return@LaunchedEffect
-        (requesters[selection] ?: requesters.values.firstOrNull() ?: fallback).requestFocus()
+        if (watching && sky.busy) return@LaunchedEffect
+        if (watching && active==null) watching=false
+        if (watching || focused || (list.isEmpty() && (sky.busy || hubble.busy))) return@LaunchedEffect
+        val initial=list.firstOrNull { it.id==selection } ?: list.firstOrNull()
+        (initial?.let { requesters[it.id] } ?: fallback).requestFocus()
     }
     Box(Modifier.fillMaxSize()) {
         NebulaBackdrop(p.poster)
@@ -63,16 +80,21 @@ private data class Choices(val items: List<Trip> = emptyList(), val busy: Boolea
                 val poster=remember(context,p.poster) { ImageRequest.Builder(context).data(p.poster)
                     .transformations(LandscapePhoto).build() }
                 AsyncImage(poster,null,Modifier.weight(1f).fillMaxWidth())
-                Text(active?.credit.orEmpty(),color=quiet,fontSize=13.sp,maxLines=3,overflow=TextOverflow.Ellipsis)
+                val caption=when(active?.id) {
+                    "cosmic" -> if(en) "Follow the light to Earth." else "Volg het licht naar de aarde."
+                    "space" -> if(en) "Explore the distances between stars." else "Ontdek de afstanden tussen sterren."
+                    else -> active?.clip?.credit.orEmpty()
+                }
+                Text(caption,color=quiet,fontSize=13.sp,minLines=3,maxLines=3,overflow=TextOverflow.Ellipsis)
             }
             Column(Modifier.weight(1.7f)) {
                 Text(if(en) "Choose a journey" else "Kies een reis",color=light,fontSize=25.sp)
                 Spacer(Modifier.height(10.dp))
                 Column(Modifier.weight(1f).verticalScroll(scroll),verticalArrangement=Arrangement.spacedBy(5.dp)) {
-                    for (trip in list) {
-                        if (trip==hubble.items.firstOrNull()) Text(if(solar) (if(en) "Detail journeys" else "Detailreizen") else (if(en) "Archive journeys" else "Archiefreizen"), color=coral,fontSize=17.sp)
-                        Action(trip.name.get(en),Modifier.fillMaxWidth().focusRequester(requesters.getValue(trip.id))
-                            .onFocusChanged { if(it.isFocused) selection=trip.id },icon=R.drawable.ic_route) {
+                    for (trip in list) key(trip.id) {
+                        if (trip.id==hubble.items.firstOrNull()?.id) Text(if(solar) (if(en) "Detail journeys" else "Detailreizen") else (if(en) "Archive journeys" else "Archiefreizen"), color=coral,fontSize=17.sp)
+                        Action(trip.title.get(en),Modifier.fillMaxWidth().focusRequester(requesters.getValue(trip.id))
+                            .onFocusChanged { if(it.isFocused) { selection=trip.id;focused=true } },icon=R.drawable.ic_route) {
                             selection=trip.id;watching=true
                         }
                     }

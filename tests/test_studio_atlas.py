@@ -74,3 +74,29 @@ def test_gaia_map_scale_and_galactic_axes():
     payload=galactic_map({"id":"NGC_7000","metadata":{"target":"NGC 7000"}})
     assert payload["map_credit"]==MAP_CREDIT and "Gaia" in MAP_CREDIT
     assert "by-sa/3.0/igo" in payload["map_license"]
+
+def test_closeup_magnification_and_detail_levels_are_continuous():
+    # A striped sky field exposes jumps when a zoom changes sampling levels.
+    image = np.zeros((1440, 960, 3), dtype=np.float32)
+    image[:, 1::2] = 1
+    scene = Scene({"final": image}, Parameters(method="kenburns", resolution=720,
+                                                zoom=4, pan_x=0, pan_y=0))
+    assert scene.camera_pose(.25, .5)[2] == pytest.approx(1)
+    scale = 2/scene.margin
+    below, above = [scene.warp(scene.final, 0, 0, (0,0,scale-1+delta,0)) for delta in (-1e-6,1e-6)]
+    assert np.abs(above-below).mean() < .001
+
+
+def test_flight_sampling_preserves_pixel_centres_when_mirrored():
+    from astroweb.camera import FlightImage, ease
+
+    image = np.zeros((1440, 1920, 3), dtype=np.uint8)
+    image[500:516, 300:316] = 255
+    matrix = np.array([[-.25, 0., 479.375], [0., .25, -.375], [0., 0., 1.]])
+    frame = FlightImage(image).project(matrix, (480,360))
+    y, x = np.where(frame[:, :, 0] > 128)
+    np.testing.assert_allclose([x.mean(), y.mean()], [402.5, 126.5], atol=.05)
+    progress = np.array([ease(t) for t in np.linspace(0,1,289)])
+    assert progress[0] == 0 and progress[-1] == 1
+    assert np.all(np.diff(progress)>0)
+    assert np.max(np.diff(progress)) < 1.34/288

@@ -233,6 +233,21 @@ def create_app(data_dir=None, testing=False):
         from .environment import neighbourhood
         return jsonify(neighbourhood(store,get_object(identifier)))
 
+    @app.get("/api/objects/<identifier>/comparisons")
+    def comparisons(identifier):
+        return jsonify(queue.comparisons.choices(get_object(identifier)))
+
+    @app.get("/media/<identifier>/comparison/<choice>")
+    def comparison(identifier,choice):
+        item=queue.comparisons.lookup(get_object(identifier),choice)
+        if item is None:
+            abort(404)
+        response=send_file(store.path(item["file"]),conditional=True,max_age=0)
+        response.headers["X-Arcsec-Per-Pixel"]=f"{item['scale']:.3f}"
+        response.headers["X-Coverage"]=f"{item['coverage']:.7f}"
+        response.headers["X-Footprint"]=json.dumps(item["bounds"])
+        return response
+
     @app.get("/media/<identifier>/allwise")
     def allwise(identifier):
         from .comparison import comparison_image

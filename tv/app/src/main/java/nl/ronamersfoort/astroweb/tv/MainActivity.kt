@@ -216,19 +216,19 @@ class MainActivity : ComponentActivity() {
                 Spacer(Modifier.width(14.dp))
                 Text((photos.indexOf(current)+1).toString()+" / "+photos.size, color = quiet, fontSize = 17.sp)
                 Spacer(Modifier.weight(1f))
-                Action("Server",icon=R.drawable.ic_server,iconOnly=true,run=configure)
-                Spacer(Modifier.width(8.dp))
-                Action(if(en) "Speak" else "Spreken",icon=R.drawable.ic_mic,run=voice)
-                Spacer(Modifier.width(8.dp))
-                Action(if(en) "Sky atlas" else "Hemelatlas",Modifier.focusRequester(atlasFocus),icon=R.drawable.ic_atlas) { openSurvey("atlas") }
-                Spacer(Modifier.width(8.dp))
-                Action(if(en) "Calendar" else "Kalender",Modifier.focusRequester(observatoryFocus),icon=R.drawable.ic_date) { openSurvey("calendar") }
-                Spacer(Modifier.width(8.dp))
-                Action(if(en) "Night panorama" else "Nachtpanorama",Modifier.focusRequester(panoramaFocus),icon=R.drawable.ic_panorama) { openSurvey("panorama") }
-                Spacer(Modifier.width(8.dp))
-                Action(if(en) "Viewing modes" else "Kijkmodi",Modifier.focusRequester(modesFocus),icon=R.drawable.ic_viewing_modes) { openSurvey("modes") }
-                Spacer(Modifier.width(8.dp))
-                Action(if (en) "NL" else "EN", run = toggleLanguage)
+                Row(Modifier.background(ink.copy(alpha=.78f),RoundedCornerShape(10.dp)).padding(4.dp),
+                    horizontalArrangement=Arrangement.spacedBy(5.dp)) {
+                    Action(if(en) "Sky atlas" else "Hemelatlas",Modifier.focusRequester(atlasFocus),icon=R.drawable.ic_atlas) { openSurvey("atlas") }
+                    Action(if(en) "Calendar" else "Kalender",Modifier.focusRequester(observatoryFocus),icon=R.drawable.ic_date) { openSurvey("calendar") }
+                    Action(if(en) "Night panorama" else "Nachtpanorama",Modifier.focusRequester(panoramaFocus),icon=R.drawable.ic_panorama) { openSurvey("panorama") }
+                    Action(if(en) "Viewing modes" else "Kijkmodi",Modifier.focusRequester(modesFocus),icon=R.drawable.ic_viewing_modes) { openSurvey("modes") }
+                }
+                Spacer(Modifier.width(14.dp))
+                Row(horizontalArrangement=Arrangement.spacedBy(5.dp)) {
+                    Action(if(en) "Speak" else "Spreken",icon=R.drawable.ic_mic,iconOnly=true,run=voice)
+                    Action("Server",icon=R.drawable.ic_server,iconOnly=true,run=configure)
+                    Action(if (en) "NL" else "EN", run = toggleLanguage)
+                }
             }
             Spacer(Modifier.height(15.dp))
             GalleryInfo(photos,current,en,infoLimit)

@@ -19,6 +19,7 @@ from astropy.wcs import WCS
 from astropy.wcs.utils import pixel_to_skycoord
 
 from .render import ffmpeg_executable
+from .camera import FlightImage
 
 CATALOG = Path(__file__).with_name("catalog")
 SOLUTIONS = json.loads((CATALOG / "footprints.json").read_text())
@@ -293,7 +294,17 @@ def solar_inset(scene,photo,anchor,radius,diameter_px,target,t):
     inset=cv2.resize(photo,(iw,ih),interpolation=cv2.INTER_AREA if factor<1 else cv2.INTER_LINEAR)
     alpha=smooth((t-.47)/.20)
     roi=scene[y0:y1,x0:x1]
-    roi[:]=cv2.addWeighted(roi,1-alpha,inset[y0-top:y1-top,x0-left:x1-left],alpha,0)
+    visible=inset[y0-top:y1-top,x0-left:x1-left]
+    if radius is None:
+        roi[:]=cv2.addWeighted(roi,1-alpha,visible,alpha,0)
+        return
+    # Retain the measured limb and a small corona. Blend the dark camera
+    # margins into the surrounding sky rather than drawing a black rectangle.
+    yy,xx=np.ogrid[y0:y1,x0:x1]
+    distance=np.hypot((xx-target[0])*w/iw,(yy-target[1])*h/ih)
+    edge=np.clip((1.06-distance/radius)/.06,0.,1.)
+    weight=np.float32(alpha*edge*edge*(3-2*edge))
+    roi[:]=cv2.blendLinear(roi,visible,1-weight,weight)
 
 
 def render_journey(store, record, field, output, plates, progress=None):
@@ -304,11 +315,12 @@ def render_journey(store, record, field, output, plates, progress=None):
     quarter = nearest_quarter(points) if has_frame else None
     target = points.mean(axis=0)
     atlas = project_atlas(meridian)
-    overview = cv2.resize(atlas,(1280,640),interpolation=cv2.INTER_AREA)
+    atlas_image = FlightImage(atlas)
     photo = cv2.imread(str(store.path(record["poster"])))
     ph,pw = photo.shape[:2]
+    capture = FlightImage(photo)
     if field.get("solar"):
-        anchor,radius=disk_in_photo(photo)
+        anchor,disk_radius=disk_in_photo(photo)
         sky_diameter=projected_disk(field,meridian)
     src = np.float32([[0,0],[pw-1,0],[pw-1,ph-1],[0,ph-1]])
     start_scale = WIDTH*.46
@@ -325,8 +337,7 @@ def render_journey(store, record, field, output, plates, progress=None):
                 progress(frame / FRAMES)
             t = frame/(FRAMES-1)
             scale, offset = camera_at(t, points, start_scale, end_scale)
-            texture = overview if scale<800 else atlas
-            fac = scale/texture.shape[0]
+            fac = scale/atlas.shape[0]
             matrix = np.float32([[fac,0,offset[0]],[0,fac,offset[1]]])
             quad = (points*scale+offset).astype(np.float32)
             cx,cy = np.rint(quad.mean(axis=0)).astype(int)
@@ -339,11 +350,10 @@ def render_journey(store, record, field, output, plates, progress=None):
             def background(transform):
                 # Project the full atlas and plates directly into the final
                 # viewport, including sky outside the pre-roll video rectangle.
-                if transform is None:
-                    sky=cv2.warpAffine(texture,matrix,(WIDTH,HEIGHT),borderValue=(12,8,6))
-                else:
-                    sky=cv2.warpPerspective(texture,transform @ np.vstack((matrix,[0,0,1])),
-                                            (WIDTH,HEIGHT),borderValue=(12,8,6))
+                projection = np.vstack((matrix,[0,0,1]))
+                if transform is not None:
+                    projection = transform @ projection
+                sky = atlas_image.project(projection, (WIDTH,HEIGHT), border=(12,8,6))
                 return blend_details(sky,plates,target,offset,scale,transform)
             scene,detailed=background(roll)
             if mirrored and t>.89:
@@ -352,27 +362,27 @@ def render_journey(store, record, field, output, plates, progress=None):
                 flip=smooth((t-.89)/.055)
                 scene=cv2.addWeighted(scene,1-flip,other,flip,0)
             if has_frame and t>.22:
-                overlay = cv2.warpPerspective(photo,cv2.getPerspectiveTransform(src,pose),(WIDTH,HEIGHT))
-                if mirrored and t>.89:
-                    # A reflection cannot be reached by a continuous camera roll.
-                    normal = cv2.warpPerspective(photo,cv2.getPerspectiveTransform(src,pose[[3,2,1,0]]),(WIDTH,HEIGHT))
-                    flip = smooth((t-.89)/.055)
-                    overlay = cv2.addWeighted(overlay,1-flip,normal,flip,0)
-                mask = np.zeros((HEIGHT,WIDTH),np.uint8)
-                polygon = np.rint(pose).astype(np.int32)
-                cv2.fillConvexPoly(mask,polygon,255,cv2.LINE_AA)
                 alpha = smooth((t-.49)/.34)
-                region = mask>0
-                scene[region] = cv2.addWeighted(scene,1-alpha,overlay,alpha,0)[region]
-                border = 1-smooth((t-.67)/.19)
+                if alpha > 0:
+                    overlay = capture.project(cv2.getPerspectiveTransform(src,pose), (WIDTH,HEIGHT))
+                    if mirrored and t>.89:
+                        # Keep the image and the surrounding sky in the same orientation.
+                        normal = capture.project(cv2.getPerspectiveTransform(src,pose[[3,2,1,0]]), (WIDTH,HEIGHT))
+                        overlay = cv2.addWeighted(overlay,1-flip,normal,flip,0)
+                    mask = np.zeros((HEIGHT,WIDTH),np.uint8)
+                    polygon = np.rint(pose*16).astype(np.int32)
+                    cv2.fillConvexPoly(mask,polygon,255,cv2.LINE_AA,shift=4)
+                    weight = mask.astype(np.float32)*np.float32(alpha/255)
+                    scene = cv2.blendLinear(scene,overlay,1-weight,weight)
+                border = smooth((t-.22)/.05)*(1-smooth((t-.67)/.19))
                 if border:
                     framed = scene.copy()
-                    cv2.polylines(framed,[polygon],True,(140,204,244),1,cv2.LINE_AA)
+                    cv2.polylines(framed,[np.rint(pose*16).astype(np.int32)],True,(140,204,244),1,cv2.LINE_AA,shift=4)
                     scene = cv2.addWeighted(framed,border,scene,1-border,0)
             if (.06<t<.53 or not has_frame) and not (field.get("solar") and t>.62):
-                radius=round(9+10*(1-smooth((t-.06)/.32)))
+                ring_size=round(9+10*(1-smooth((t-.06)/.32)))
                 for angle in (0,90,180,270):
-                    cv2.ellipse(scene,(cx,cy),(radius,radius),0,angle+12,angle+74,(165,214,238),1,cv2.LINE_AA)
+                    cv2.ellipse(scene,(cx,cy),(ring_size,ring_size),0,angle+12,angle+74,(165,214,238),1,cv2.LINE_AA)
             # Fade the map typography with the atlas; the final hold is the complete photo.
             opacity = 1-smooth((t-.64)/.22) if has_frame else 1
             if opacity:
@@ -390,7 +400,7 @@ def render_journey(store, record, field, output, plates, progress=None):
                 draw_label(labelled,"ESO/S. Brunier",(WIDTH-163,HEIGHT-25),.5)
                 scene = cv2.addWeighted(labelled,opacity,scene,1-opacity,0)
             if field.get("solar") and t>.47:
-                solar_inset(scene,photo,anchor,radius,sky_diameter*scale,quad[0],t)
+                solar_inset(scene,photo,anchor,disk_radius,sky_diameter*scale,quad[0],t)
             process.stdin.write(scene.tobytes())
         process.stdin.close()
         if process.wait(timeout=60):
@@ -406,17 +416,20 @@ def render_journey(store, record, field, output, plates, progress=None):
 def movie(store, record, field, progress=None, cached_only=False):
     from .survey import survey_for
     survey = survey_for(field)
-    digest = hashlib.sha256(json.dumps(["atlas-v9-shortest-roll",survey,record.get("sha256",{}).get("final"),field],
-                                       sort_keys=True).encode()).hexdigest()[:20]
+    def key(version):
+        signature = [version,survey,record.get("sha256",{}).get("final"),field]
+        digest = hashlib.sha256(json.dumps(signature,sort_keys=True).encode()).hexdigest()[:20]
+        if record.get("storage_id", record["id"]) != record["id"]:
+            digest += "-" + record["id"]
+        return digest
     folder = store.path(f"objects/{record.get('storage_id', record['id'])}/journeys")
-    if record.get("storage_id", record["id"]) != record["id"]:
-        digest += "-" + record["id"]
-    target = folder / f"{digest}.mp4"
+    target = folder / (key("atlas-v10-filtered") + ".mp4")
     if target.is_file():
         return target
     if cached_only:
-        fallback = target.with_suffix(".overview.mp4")
-        return fallback if fallback.is_file() else None
+        previous = folder / (key("atlas-v9-shortest-roll") + ".mp4")
+        candidates = [target.with_suffix(".overview.mp4"), previous, previous.with_suffix(".overview.mp4")]
+        return next((candidate for candidate in candidates if candidate.is_file()), None)
     with RENDER_LOCK:
         if target.is_file():
             return target

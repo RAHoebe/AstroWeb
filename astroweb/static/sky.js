@@ -9,7 +9,14 @@ export class SkyPlayer{
     $('sky-time').disabled=true;
     $('sky-time').value='0';
     for(const id of ['sky-date','sky-caption','sky-clock'])$(id).textContent='';
-    this.ctx.clearRect(0,0,1400,650);try{const data=this.cache.get(object.id)||await api(`/api/objects/${object.id}/sky`);if(generation!==this.loadGeneration)return;this.cache.set(object.id,data);this.data=data;$('sky-play').disabled=false;$('sky-time').disabled=false;this.index=new Map(data.stars.map((s,i)=>[s.hip,i]));this.frame=Math.max(0,data.samples.findIndex(r=>r.time>=data.observed_at));$('sky-status').textContent='';this.updateLanguage();}catch(e){if(generation===this.loadGeneration){this.loadError=e.message;this.updateLanguage();}}}
+    this.ctx.clearRect(0,0,1400,650);try{const data=this.cache.get(object.id)||await api(`/api/objects/${object.id}/sky`);if(generation!==this.loadGeneration)return;this.cache.set(object.id,data);this.data=data;$('sky-play').disabled=false;$('sky-time').disabled=false;this.index=new Map(data.stars.map((s,i)=>[s.hip,i]));const upper=data.samples.findIndex(r=>r.time>=data.observed_at);
+    if(upper<0)this.frame=data.samples.length-1;
+    else if(upper===0)this.frame=0;
+    else{
+      const before=data.samples[upper-1].time;
+      this.frame=upper-1+(data.observed_at-before)/(data.samples[upper].time-before);
+    }
+    $('sky-status').textContent='';this.updateLanguage();}catch(e){if(generation===this.loadGeneration){this.loadError=e.message;this.updateLanguage();}}}
   updateLanguage(){
     if(this.loadError){$('sky-status').textContent=t(this.loadError);return;}
     if(!this.data)return;
@@ -18,10 +25,34 @@ export class SkyPlayer{
     $('sky-caption').textContent=[t(d.body?'solarSkyCaption':'skyCaption'),d.default_site?t('centralNL'):'',d.day_only?t('solarNoon'):'',d.timezone].filter(Boolean).join(' ');
     this.draw();
   }
-  play(){if(!this.data)return;this.playing=true;$('sky-play').textContent='Ⅱ';this.last=performance.now();const tick=now=>{if(!this.playing)return;this.frame=(this.frame+(now-this.last)/45000*(this.data.samples.length-1))%(this.data.samples.length-1);this.last=now;this.draw();this.raf=requestAnimationFrame(tick);};this.raf=requestAnimationFrame(tick);}
+  play(){
+    if(!this.data||this.playing)return;
+    const end=this.data.samples.length-1;
+    if(this.frame>=end)this.frame=0;
+    this.playing=true;
+    $('sky-play').textContent='Ⅱ';
+    this.last=performance.now();
+    const tick=now=>{
+      if(!this.playing)return;
+      this.frame=Math.min(end,this.frame+(now-this.last)/45000*end);
+      this.last=now;
+      this.draw();
+      if(this.frame>=end)this.pause();
+      else this.raf=requestAnimationFrame(tick);
+    };
+    this.raf=requestAnimationFrame(tick);
+  }
   pause(){this.playing=false;cancelAnimationFrame(this.raf);$('sky-play').textContent='▶';}
   draw(){if(!this.data)return;const c=this.ctx,d=this.data;const i=Math.min(d.samples.length-2,Math.floor(this.frame)),f=this.frame-i;const a=d.samples[i],b=d.samples[i+1];const alt=lerp(a.altitude,b.altitude,f),az=angle(a.azimuth,b.azimuth,f),stamp=lerp(a.time,b.time,f),sun=lerp(a.sun,b.sun,f);const darkness=Math.max(.08,Math.min(1,(-sun+2)/20));
-    c.clearRect(0,0,1400,650);const gradient=c.createLinearGradient(0,0,0,530);gradient.addColorStop(0,darkness>.6?'#050a18':'#102b45');gradient.addColorStop(.8,darkness>.6?'#111f35':'#34516b');gradient.addColorStop(1,darkness>.6?'#253044':'#876e70');c.fillStyle=gradient;c.fillRect(0,0,1400,650);
+    c.clearRect(0,0,1400,650);
+    const gradient=c.createLinearGradient(0,0,0,530);
+    const shade=darkness*darkness*(3-2*darkness);
+    const colour=(day,night)=>'rgb('+day.map((channel,i)=>Math.round(lerp(channel,night[i],shade))).join(',')+')';
+    gradient.addColorStop(0,colour([16,43,69],[5,10,24]));
+    gradient.addColorStop(.8,colour([52,81,107],[17,31,53]));
+    gradient.addColorStop(1,colour([135,110,112],[37,48,68]));
+    c.fillStyle=gradient;
+    c.fillRect(0,0,1400,650);
     const point=(altitude,azimuth)=>[azimuth/360*1400,490-altitude/90*440];
     c.strokeStyle='#b5cbe014';c.lineWidth=1;c.setLineDash([3,7]);for(const height of [30,60]){const y=point(height,0)[1];c.beginPath();c.moveTo(0,y);c.lineTo(1400,y);c.stroke();c.fillStyle='#9bb4cf80';c.font='10px Segoe UI';c.fillText(height+'°',12,y-7);}c.setLineDash([]);
     const positions=d.positions[i].map((p,j)=>[lerp(p[0],d.positions[i+1][j][0],f),angle(p[1],d.positions[i+1][j][1],f)]);

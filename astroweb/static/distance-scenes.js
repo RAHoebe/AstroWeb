@@ -79,6 +79,12 @@ export function lightJourney(ctx,data,photo,progress,w,h,t,number,date){
   const x=start+(end-start)*p;
   const trail=ctx.createLinearGradient(Math.max(start,x-w*.13),0,x,0);trail.addColorStop(0,'#ed998a00');trail.addColorStop(1,'#ffddbaff');ctx.strokeStyle=trail;ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(Math.max(start,x-w*.13),rayY);ctx.lineTo(x,rayY);ctx.stroke();
   ctx.fillStyle='#ffe3bf';ctx.shadowColor='#ed998a';ctx.shadowBlur=18;ctx.beginPath();ctx.arc(x,rayY,5,0,2*Math.PI);ctx.fill();ctx.shadowBlur=0;
+  const impact=smooth((p-.88)/.07)*(1-smooth((p-.95)/.05));
+  if(impact>0){
+    const glow=ctx.createRadialGradient(right,y,0,right,y,66);
+    glow.addColorStop(0,'#ffdea8');glow.addColorStop(.44,'#ec9a7377');glow.addColorStop(1,'#ed998a00');
+    ctx.globalAlpha=impact;ctx.fillStyle=glow;ctx.fillRect(right-66,y-66,132,132);ctx.globalAlpha=1;
+  }
   ctx.strokeStyle='#dcc0b8';ctx.lineWidth=1.3;ctx.beginPath();ctx.arc(right,y,27,0,2*Math.PI);ctx.ellipse(right,y,12,27,0,0,Math.PI*2);ctx.ellipse(right,y,27,9,0,0,Math.PI*2);ctx.stroke();
   const size=clamp(w*.017,12,21);ctx.font=size+'px Segoe UI,Arial';ctx.fillStyle='#ffefe6';ctx.textAlign='center';
   ctx.fillText(t('obs_light_departure'),left,y+imageHeight/2+28);ctx.fillText(t('obs_earth'),right,y+58);
@@ -86,10 +92,13 @@ export function lightJourney(ctx,data,photo,progress,w,h,t,number,date){
   ctx.fillText(date||t('unknownDate'),right,y+81);
   ctx.fillStyle='#ed998a';ctx.fillText(t('obs_photon'),x,rayY-21);
   ctx.fillStyle='#dcc0b8';ctx.textAlign='center';ctx.fillText(t('obs_light_schematic'),w/2,h*.91);
-  const arrival=smooth((p-.86)/.14);
+  const arrival=smooth((p-.91)/.09);
   if(arrival>0){
     ctx.fillStyle=`rgba(9,6,10,${arrival})`;ctx.fillRect(0,0,w,h);
-    const f=Math.min(w/photo.width,h/photo.height);ctx.globalAlpha=arrival;ctx.drawImage(photo,(w-photo.width*f)/2,(h-photo.height*f)/2,photo.width*f,photo.height*f);ctx.globalAlpha=1;
+    const f=Math.min(w/photo.width,h/photo.height)*(.92+.08*arrival);
+    ctx.globalAlpha=arrival;
+    ctx.drawImage(photo,(w-photo.width*f)/2,(h-photo.height*f)/2,photo.width*f,photo.height*f);
+    ctx.globalAlpha=1;
     ctx.fillStyle='#180f14df';ctx.fillRect(w*.1,h*.78,w*.8,Math.min(80,h*.16));ctx.fillStyle='#ffefe6';ctx.font=clamp(w*.025,16,30)+'px Segoe UI,Arial';ctx.fillText(t('obs_light_arrived'),w/2,h*.84);
     ctx.font=clamp(w*.014,11,17)+'px Segoe UI,Arial';ctx.fillStyle='#dcc0b8';ctx.fillText(number(total)+' '+t('obs_years_travelled'),w/2,h*.89);
   }

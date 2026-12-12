@@ -14,7 +14,7 @@ from . import external_http
 from astropy.wcs import WCS
 
 from . import skymap
-from .camera import FocusZoom
+from .camera import FlightImage, FocusZoom, ease
 from .catalogue import canonical
 from .discovery import project
 from .galaxy import key
@@ -175,7 +175,12 @@ def tile(store,level,col,row):
     if image is None or image.shape[:2]!=expected:
         raise ValueError("hubble_unavailable")
     path.parent.mkdir(parents=True,exist_ok=True)
-    path.write_bytes(response.content)
+    partial = path.with_name(uuid.uuid4().hex+".part")
+    try:
+        partial.write_bytes(response.content)
+        partial.replace(path)
+    finally:
+        partial.unlink(missing_ok=True)
     return image
 
 
@@ -210,12 +215,13 @@ def aligned_skymap_frames(photo,image,registration):
     origin,start=capture_bounds(photo,basis)
     h,w=image.shape[:2]; target=np.array([(w-1)/2,(h-1)/2]); end=min(WIDTH/w,HEIGHT/h)
     camera=FocusZoom(origin,target,start,end,WIDTH,HEIGHT)
+    capture = FlightImage(photo)
+    destination = FlightImage(image)
     for i in range(288):
-        t=np.clip((i/287-.04)/.72,0,1); ease=t*t*(3-2*t)
-        _,cam=camera.at(ease)
+        _,cam=camera.at(ease((i/287-.04)/.72))
         alpha=np.clip((i/287-.50)/.35,0,1); alpha=alpha*alpha*(3-2*alpha)
-        if alpha<1:source=cv2.warpPerspective(photo,cam@basis,(WIDTH,HEIGHT))
-        if alpha>0:dest=cv2.warpPerspective(image,cam,(WIDTH,HEIGHT))
+        if alpha<1:source=capture.project(cam@basis,(WIDTH,HEIGHT))
+        if alpha>0:dest=destination.project(cam,(WIDTH,HEIGHT))
         yield dest if alpha>=1 else source if alpha<=0 else cv2.addWeighted(source,1-alpha,dest,alpha,0)
 
 
@@ -227,6 +233,40 @@ def tv_credit(option):
     return "Hubble: NASA, ESA, B. Williams (University of Washington)"
 
 
+def plate_image(store, name):
+    plate = PLATES[name]
+    path_jpg=store.path(f"survey-cache/optical-plates/{name}.jpg")
+    if not path_jpg.is_file():
+        if "survey" in plate:
+            from .survey import sample_survey
+            width,height=plate["size"]
+            yy,xx=np.mgrid[:height,:width]
+            sky=plate_wcs(plate).pixel_to_world(xx.ravel(), height-1-yy.ravel())
+            pixels=sample_survey(store, sky, 9, plate["survey"]).reshape(height,width,3)
+            ok,encoded=cv2.imencode(".jpg",pixels,[cv2.IMWRITE_JPEG_QUALITY,96])
+            if not ok:raise ValueError("hubble_unavailable")
+            payload=encoded.tobytes()
+        else:
+            url=plate.get("url",f"https://cdn.esahubble.org/archives/images/large/{name}.jpg")
+            reply=external_http.get(url,timeout=(5,30))
+            reply.raise_for_status()
+            payload=reply.content
+            decoded=cv2.imdecode(np.frombuffer(payload,np.uint8),cv2.IMREAD_COLOR)
+            if decoded is None or decoded.shape[1::-1]!=plate["size"]:
+                raise ValueError("hubble_unavailable")
+        path_jpg.parent.mkdir(parents=True,exist_ok=True)
+        tmp=path_jpg.with_name(uuid.uuid4().hex+".part")
+        try:
+            tmp.write_bytes(payload)
+            tmp.replace(path_jpg)
+        finally:
+            tmp.unlink(missing_ok=True)
+    image=cv2.imread(str(path_jpg))
+    if image is None or image.shape[1::-1]!=plate["size"]:
+        raise ValueError("hubble_unavailable")
+    return image
+
+
 def render(store,record,name,registration_matrix,path,archive=None,tv=False):
     photo=cv2.imdecode(np.fromfile(store.path(record["assets"]["final"]),np.uint8),cv2.IMREAD_COLOR)
     if photo is None:
@@ -234,35 +274,7 @@ def render(store,record,name,registration_matrix,path,archive=None,tv=False):
     if name in PLATES:
         plate=PLATES[name]
         x,y=plate["focus"]
-        path_jpg=store.path(f"survey-cache/optical-plates/{name}.jpg")
-        if not path_jpg.is_file():
-            if "survey" in plate:
-                from .survey import sample_survey
-                width,height=plate["size"]
-                yy,xx=np.mgrid[:height,:width]
-                sky=plate_wcs(plate).pixel_to_world(xx.ravel(), height-1-yy.ravel())
-                pixels=sample_survey(store, sky, 9, plate["survey"]).reshape(height,width,3)
-                ok,encoded=cv2.imencode(".jpg",pixels,[cv2.IMWRITE_JPEG_QUALITY,96])
-                if not ok:raise ValueError("hubble_unavailable")
-                payload=encoded.tobytes()
-            else:
-                url=plate.get("url",f"https://cdn.esahubble.org/archives/images/large/{name}.jpg")
-                reply=external_http.get(url,timeout=(5,30))
-                reply.raise_for_status()
-                payload=reply.content
-                decoded=cv2.imdecode(np.frombuffer(payload,np.uint8),cv2.IMREAD_COLOR)
-                if decoded is None or decoded.shape[1::-1]!=plate["size"]:
-                    raise ValueError("hubble_unavailable")
-            path_jpg.parent.mkdir(parents=True,exist_ok=True)
-            tmp=path_jpg.with_suffix(".part")
-            try:
-                tmp.write_bytes(payload)
-                tmp.replace(path_jpg)
-            finally:
-                tmp.unlink(missing_ok=True)
-        image=cv2.imread(str(path_jpg))
-        if image is None or image.shape[1::-1]!=plate["size"]:
-            raise ValueError("hubble_unavailable")
+        image=plate_image(store,name)
         layers=[((image,np.eye(3)),8)]
         credit=plate["credit"].replace("©","(c)")
     elif archive is None:
@@ -293,6 +305,8 @@ def render(store,record,name,registration_matrix,path,archive=None,tv=False):
     end=sampling/min(np.linalg.norm(centre[i]-centre[0]) for i in (1,2))
     camera=FocusZoom(origin,centre[0],start,end,WIDTH,HEIGHT)
     masks={}
+    capture=FlightImage(photo)
+    plates={level:FlightImage(image) for (image,_),level in layers}
     for (image,_),level in layers:
         h,w=image.shape[:2]
         yy,xx=np.ogrid[:h,:w]
@@ -311,20 +325,22 @@ def render(store,record,name,registration_matrix,path,archive=None,tv=False):
     def frames():
         for i in range(288):
             t=min(1,max(0,(i/287-.05)/.87))
-            ease=t*t*(3-2*t)
-            scale,cam=camera.at(ease)
-            scene=cv2.warpPerspective(photo,cam@basis,(WIDTH,HEIGHT))
+            progress=ease(t)
+            scale,cam=camera.at(progress)
+            scene=capture.project(cam@basis,(WIDTH,HEIGHT))
             for (image,transform),level in layers:
                 # Crossfade between real resolution levels while their native
                 # pixels approach display size, preserving registration at every frame.
                 native=scale*np.linalg.norm(centre[1]-centre[0])*2**(8-level)
                 fade=np.clip((native-(.18 if level==5 else .35))/(.55 if level==5 else .4),0,1)
                 if colour_plate:
-                    phase = np.clip((ease - .35) / .55, 0., 1.)
+                    phase = np.clip((progress - .35) / .55, 0., 1.)
                     fade = phase * phase * (3 - 2 * phase)
+                elif archive is not None or len(layers)==1:
+                    fade = max(fade, ease((progress-.58)/.38))
                 if fade<=0:continue
                 matrix=cam@plane@transform
-                overlay=cv2.warpPerspective(image,matrix,(WIDTH,HEIGHT))
+                overlay=plates[level].project(matrix,(WIDTH,HEIGHT))
                 mask=cv2.warpPerspective(masks[level],matrix,(WIDTH,HEIGHT))
                 alpha=mask.astype(np.float32)*np.float32(fade/255)
                 scene=cv2.blendLinear(scene,overlay,1-alpha,alpha)
@@ -382,13 +398,15 @@ def movie(store,record,name,tv=False, cached_only=False, options=None):
             signature.append(["mission-v1", archive])
             if archive["provider"] == "colour-plate":
                 signature.append("colour-feather-v2")
-    signature.append("destination-axes-visible-target-v1")
-    if tv:signature.append("tv-destination-frame-v2")
-    digest=hashlib.sha256(json.dumps(signature).encode()).hexdigest()[:20]
     folder=store.path(f"objects/{record.get('storage_id',record['id'])}/hubble")
-    output=folder/f"{digest}.mp4"
+    def cached_path(version):
+        parts=signature+[version]+(["tv-destination-frame-v2"] if tv else [])
+        digest=hashlib.sha256(json.dumps(parts).encode()).hexdigest()[:20]
+        return folder/f"{digest}.mp4"
+    output=cached_path("destination-filtered-v2")
     if cached_only:
-        return output if output.is_file() else None
+        previous=cached_path("destination-axes-visible-target-v1")
+        return next((p for p in (output,previous) if p.is_file()),None)
     with LOCK:
         if not output.is_file():
             folder.mkdir(parents=True,exist_ok=True)

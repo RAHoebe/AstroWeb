@@ -8,6 +8,7 @@
   <title>AstroWeb — Een venster op het heelal</title>
   <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/navigation.css">
   <script src="/static/app.js" type="module"></script>
 </head>
 <body>
@@ -25,7 +26,22 @@
       <div class="hero-bottom"><div class="featured-label"><span class="tiny" data-i18n="inFrame">IN BEELD</span><span id="hero-name">AstroWeb</span><span id="hero-id" class="mono"></span></div><div class="hero-coordinate"><span class="orbit-mark" aria-hidden="true">⊙</span><div><span class="tiny" data-i18n="capturedFromEarth">VASTGELEGD VANAF DE AARDE</span><span data-i18n="infinitePerspective">Een oneindig perspectief.</span></div></div><a href="#gallery" class="scroll-indicator" data-i18n-aria="gallery" aria-label="Galerij">↓</a></div>
     </section>
     <section id="gallery" class="gallery-section">
-      <div class="section-heading"><div><p class="eyebrow" data-i18n="collection">DE COLLECTIE</p><h2 data-i18n="deepSkyInMotion">Deep sky. In beweging.</h2></div><div class="collection-links"><span id="gallery-count" class="count"></span><a class="button secondary" href="/panorama" data-i18n="nightPanorama">Nachtpanorama</a><a class="button secondary" href="/atlas" data-i18n="collectionAtlas">Hemelatlas</a><a class="button secondary" href="/calendar" data-i18n="captureCalendar">Opnamekalender</a></div></div>
+      <div class="section-heading"><div><p class="eyebrow" data-i18n="collection">DE COLLECTIE</p><h2 data-i18n="deepSkyInMotion">Deep sky. In beweging.</h2></div><span id="gallery-count" class="count"></span></div>
+      <nav class="collection-portals" data-i18n-aria="collectionViews">
+        <a href="/atlas"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3,4 L9,6 L15,3 L21,5 V20 L15,18 L9,21 L3,19 Z M9,6 V21 M15,3 V18"/></svg><span><strong data-i18n="collectionAtlas">Hemelatlas</strong><small data-i18n="atlasIntro"></small></span><i aria-hidden="true">↗</i></a>
+        <a href="/calendar"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3,6 H21 V21 H3 Z M7,3 V8 M17,3 V8 M3,11 H21 M7,15 H11"/></svg><span><strong data-i18n="captureCalendar">Opnamekalender</strong><small data-i18n="calendarIntro"></small></span><i aria-hidden="true">↗</i></a>
+        <a href="/panorama"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2,6 Q12,10 22,6 V18 Q12,22 2,18 Z M4,16 L8,13 L12,16 L17,12 L21,15"/></svg><span><strong data-i18n="nightPanorama">Nachtpanorama</strong><small data-i18n="panoramaIntro"></small></span><i aria-hidden="true">↗</i></a>
+      </nav>
+      <div class="gallery-tools">
+        <div class="collection-filters" role="group" data-i18n-aria="filterCollection">
+          <button type="button" data-kind="all" data-i18n="allGallery" aria-pressed="true">Alles</button>
+          <button type="button" data-kind="deep" aria-pressed="false">Deep sky</button>
+          <button type="button" data-kind="solar" data-i18n="solarGallery" aria-pressed="false">Zonnestelsel</button>
+          <button type="button" data-kind="landscape" data-i18n="nightGallery" aria-pressed="false">Nachtlandschappen</button>
+        </div>
+        <input id="gallery-search" type="search" data-i18n-aria="gallerySearch" autocomplete="off">
+      </div>
+      <p class="gallery-empty" id="gallery-no-match" data-i18n="noGalleryMatch" role="status" hidden></p>
       <div class="gallery-hint"><span class="hint-icon" aria-hidden="true">◉</span><span data-i18n="galleryHint">Beweeg over een foto voor een voorproefje. Open een film om verder te reizen.</span></div>
       <div id="gallery-grid" class="gallery-grid" aria-live="polite"><div class="empty-state" data-i18n="loading">De sterren komen in beeld…</div></div>
     </section>
@@ -35,14 +51,52 @@
 
   <main id="viewer" class="viewer-page" hidden>
     <div class="viewer-top"><div><span class="eyebrow" id="viewer-id"></span><h2 id="viewer-title"></h2></div><nav id="viewer-neighbours" data-i18n-aria="browseCaptures" hidden><a id="viewer-prev" rel="prev"></a><a id="viewer-next" rel="next"></a></nav><div class="viewer-actions"><a id="capture-panorama" hidden class="button secondary" data-i18n="nightPanorama">Nachtpanorama</a><a href="/atlas" class="subtle-button" data-i18n="collectionAtlas">Hemelatlas</a><div class="language" role="group" data-i18n-aria="chooseLanguage" aria-label="Language"><button data-lang="nl">NL</button><button data-lang="en">EN</button></div><a class="subtle-button" href="/#gallery" data-i18n="backGallery">← Terug naar de galerij</a></div></div>
-    <div class="viewer-tabs" role="tablist"><button role="tab" aria-selected="true" data-view="film" data-i18n="film">Film</button><button role="tab" aria-selected="false" data-view="original" data-i18n="original">Origineel</button><button role="tab" aria-selected="false" data-view="discover" id="discover-tab" data-i18n="whatDoISee">Wat zie ik?</button><button role="tab" aria-selected="false" data-view="journey" data-i18n="journey">Hemelreis</button><button role="tab" aria-selected="false" data-view="explorer" id="exploration-explorer" data-i18n="obs_explorer" hidden>Verkenner</button><button role="tab" aria-selected="false" data-view="galaxy" id="galaxy-tab" data-i18n="galaxyTab" hidden>Melkweg</button><button role="tab" aria-selected="false" data-view="hubble" id="hubble-tab" data-i18n="archiveJourneys" hidden>Archiefreizen</button><button role="tab" aria-selected="false" data-view="space" id="exploration-space" data-i18n="obs_space" hidden>Sterren in 3D</button><button role="tab" aria-selected="false" data-view="cosmic" id="exploration-cosmic" data-i18n="obs_cosmic" hidden>Lichtreis</button><button role="tab" aria-selected="false" data-view="mosaic" id="exploration-mosaic" data-i18n="obs_mosaic" hidden>Hemelmozaïek</button><button role="tab" aria-selected="false" data-view="solar" id="exploration-solar" data-i18n="obs_solar" hidden>Zonvergelijking</button><button role="tab" aria-selected="false" data-view="environment" id="environment-tab" hidden data-i18n="environment">Omgeving</button><button role="tab" aria-selected="false" data-view="sky" data-i18n="skykaart">Skykaart</button><button role="tab" aria-selected="false" data-view="polar" data-i18n="polarTab">Poolkaart</button></div>
+    <div class="view-navigation">
+      <div class="view-groups" role="group" data-i18n-aria="chooseGroup">
+        <button type="button" data-group="capture" aria-controls="views-capture" aria-pressed="false"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4,4 H20 V20 H4 Z M5,17 L10,12 L13,15 L16,11 L20,16 M8,8 h1"/></svg><span data-i18n="groupCapture">Opname</span></button>
+        <button type="button" data-group="journeys" aria-controls="views-journeys" aria-pressed="false"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4,18 A2,2 0,1 1,3.99 18 Z M19,2 A2,2 0,1 1,18.99 2 Z M6,19 C18,19 4,5 17,5"/></svg><span data-i18n="groupJourneys">Reizen</span></button>
+        <button type="button" data-group="maps" aria-controls="views-maps" aria-pressed="false"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3,8 L12,3 L21,8 L12,13 Z M3,12 L12,17 L21,12 M3,16 L12,21 L21,16"/></svg><span data-i18n="groupMaps">Kaarten</span></button>
+      </div>
+      <div id="views-capture" class="viewer-tabs" role="tablist" data-i18n-aria="groupCapture" hidden>
+        <button role="tab" aria-selected="true" data-view="film" data-i18n="film">Film</button>
+        <button role="tab" aria-selected="false" data-view="original" data-i18n="original">Origineel</button>
+        <button role="tab" aria-selected="false" data-view="discover" id="discover-tab" data-i18n="whatDoISee">Wat zie ik?</button>
+        <button role="tab" aria-selected="false" data-view="mosaic" id="exploration-mosaic" data-i18n="obs_mosaic" hidden>Hemelmozaïek</button>
+        <button role="tab" aria-selected="false" data-view="solar" id="exploration-solar" data-i18n="obs_solar" hidden>Zonvergelijking</button>
+      </div>
+      <div id="views-journeys" class="viewer-tabs" role="tablist" data-i18n-aria="groupJourneys" hidden>
+        <button role="tab" aria-selected="false" data-view="journey" data-i18n="journey">Hemelreis</button>
+        <button role="tab" aria-selected="false" data-view="hubble" id="hubble-tab" data-i18n="archiveJourneys" hidden>Archiefreizen</button>
+        <button role="tab" aria-selected="false" data-view="cosmic" id="exploration-cosmic" data-i18n="obs_cosmic" hidden>Lichtreis</button>
+        <button role="tab" aria-selected="false" data-view="space" id="exploration-space" data-i18n="obs_space" hidden>Sterren in 3D</button>
+      </div>
+      <div id="views-maps" class="viewer-tabs" role="tablist" data-i18n-aria="groupMaps" hidden>
+        <button role="tab" aria-selected="false" data-view="explorer" id="exploration-explorer" data-i18n="obs_explorer" hidden>Verkenner</button>
+        <button role="tab" aria-selected="false" data-view="sky" data-i18n="skykaart">Skykaart</button>
+        <button role="tab" aria-selected="false" data-view="polar" data-i18n="polarTab">Poolkaart</button>
+        <button role="tab" aria-selected="false" data-view="galaxy" id="galaxy-tab" data-i18n="galaxyTab" hidden>Melkweg</button>
+        <button role="tab" aria-selected="false" data-view="environment" id="environment-tab" hidden data-i18n="environment">Omgeving</button>
+      </div>
+      <button id="info-toggle" type="button" aria-controls="capture-info" aria-expanded="true"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5,20.5 L15.5,15.5 M18,10.5 A7.5,7.5 0,1 1,3,10.5 A7.5,7.5 0,1 1,18,10.5 M10.5,6.5 L11.5,9.5 L14.5,10.5 L11.5,11.5 L10.5,14.5 L9.5,11.5 L6.5,10.5 L9.5,9.5 Z"/></svg><span data-i18n="infoToggle">Info</span></button>
+    </div>
     <section id="film-panel" class="viewer-panel" role="tabpanel"><div id="movie-stage" class="movie-stage"><video id="viewer-video" controls playsinline loop preload="metadata"></video></div><div class="media-toolbar"><span class="muted small" data-i18n="fullscreenHint">Dubbelklik op het beeld voor volledig scherm</span><div><button class="subtle-button" id="fullscreen-button"><span aria-hidden="true">⛶</span> <span data-i18n="fullscreen">Volledig scherm</span></button><a class="subtle-button" id="download-movie" download><span data-i18n="downloadFilm">Download film</span> ↓</a></div></div></section>
     <section id="original-panel" class="viewer-panel" role="tabpanel" hidden><div id="original-stage"><img id="viewer-original" alt="" draggable="false"><div id="ir-window" hidden><img id="ir-image" alt="" draggable="false"></div><span id="ir-line" hidden></span><div id="discovery-pins" hidden></div></div>
       <div class="media-toolbar"><div class="original-tools"><label class="atlas-toggle"><input type="checkbox" id="ir-toggle"><span data-i18n="otherLight">Ander licht</span></label><label for="original-scale">Zoom</label><input id="original-scale" type="range" min="1" max="10" step=".05" value="1"><output id="original-level" for="original-scale">1×</output>
       <button type="button" class="subtle-button" id="original-fit" data-i18n="fitPhoto">Hele foto</button></div><a id="download-original" download class="subtle-button" data-i18n="downloadOriginal">Download origineel ↓</a></div>
       <div id="physical-scale" class="atlas-notes"><span id="physical-distance"></span> <a id="physical-source" target="_blank" rel="noopener" data-i18n="distanceSource" hidden>Afstandsbron</a><p id="physical-size"></p></div>
-      <div id="ir-controls" hidden><label><span data-i18n="compareSplit">Scheiding optisch / infrarood</span><input type="range" min="0" max="100" value="50" id="ir-split"></label><span id="ir-status" role="status"></span>
-      <a href="https://irsa.ipac.caltech.edu/data/hips/CDS/AllWISE/RGB-W4-W2-W1/" target="_blank" rel="noopener">AllWISE · W4/W2/W1 ↗</a></div>
+      <section id="ir-controls" hidden data-i18n-aria="otherLight">
+        <div class="compare-picker">
+          <label><span data-i18n="compareImage">Vergelijk met</span><select id="compare-source"></select></label>
+          <label class="compare-wipe"><span data-i18n="compareSplit"></span><input type="range" min="0" max="100" value="50" id="ir-split"></label>
+        </div>
+        <div class="compare-status">
+          <span id="compare-count" role="status"></span>
+          <span id="ir-status" role="status"></span>
+          <button type="button" class="subtle-button" id="compare-retry" data-i18n="retry" hidden></button>
+          <a id="compare-credit" target="_blank" rel="noopener noreferrer" data-i18n="compareSourceLink" hidden></a>
+        </div>
+        <small id="compare-attribution"></small>
+      </section>
       <div id="discovery-card" hidden><p id="discovery-status" role="status"></p><div id="discovery-selection" hidden>
         <div class="discovery-actions">
           <button type="button" class="subtle-button" id="discovery-prev" data-i18n-aria="previousFeature" aria-label="Vorig onderdeel">←</button>
@@ -109,7 +163,7 @@
       <div class="atlas-notes"><strong id="polar-status" role="status"></strong><p data-i18n="epochNote"></p><p data-i18n="polarNote">Rechte klimming in uren, declinatiecirkels per 15°. Sterren: Hipparcos. Sterrenbeeldlijnen: Stellarium.</p></div>
     </section>
     <section id="sky-panel" class="viewer-panel" role="tabpanel" hidden><div class="sky-title"><div><span class="eyebrow" data-i18n="yourObservationNight">JOUW OPNAMENACHT</span><h3 id="sky-date"></h3></div><span class="sky-badge" data-i18n="realStars">ECHTE STERREN · BEREKENDE POSITIES</span></div><div class="sky-canvas-wrap"><canvas id="sky-canvas" width="1400" height="650" role="img" data-i18n-aria="animatedSky" aria-label="Geanimeerde sterrenhemel"></canvas><div id="sky-status" class="sky-status"></div></div><div class="sky-controls"><button id="sky-play" class="icon-button" data-i18n-aria="playPause">▶</button><label class="sr-only" for="sky-time" data-i18n="time">Tijd</label><input id="sky-time" type="range" min="0" max="1000" value="0"><output id="sky-clock"></output></div><p class="small muted" id="sky-caption"></p><p class="small muted" data-i18n="skyAccuracy">Zonder atmosferische refractie, wolken of plaatselijke obstakels. De horizon is illustratief. Sterren: ESA Hipparcos / CDS. Lijnen: Stellarium (CC BY-SA 4.0). Posities: Astropy / ERFA.</p></section>
-    <div class="object-information"><div class="object-story"><div class="capture-switch"><label for="capture-date-picker"><span data-i18n="viewCaptureDate">Opnamedatum</span><span id="capture-total"></span></label><select id="capture-date-picker"></select></div><p class="eyebrow" data-i18n="aboutObject">OVER HET OBJECT</p><p id="viewer-description"></p><div id="external-description"></div><div id="viewer-sources" class="source-links"></div></div><aside><dl id="viewer-facts" class="fact-grid"></dl><p class="small muted" id="viewer-interpretation" data-i18n="artisticNote"></p></aside></div>
+    <div class="object-information" id="capture-info"><div class="object-story"><div class="capture-switch"><label for="capture-date-picker"><span data-i18n="viewCaptureDate">Opnamedatum</span><span id="capture-total"></span></label><select id="capture-date-picker"></select></div><p class="eyebrow" data-i18n="aboutObject">OVER HET OBJECT</p><p id="viewer-description"></p><div id="external-description"></div><div id="viewer-sources" class="source-links"></div></div><aside><dl id="viewer-facts" class="fact-grid"></dl><p class="small muted" id="viewer-interpretation" data-i18n="artisticNote"></p></aside></div>
   </main>
 
   <main id="studio" class="studio-page" hidden>
@@ -129,7 +183,13 @@
       </div>
       <p id="upload-error" class="form-message error" role="alert"></p></div>
       <div id="edit-section" hidden><p class="step-label" data-i18n="selectedObject">GESELECTEERD OBJECT</p><h3 id="edit-object-title"></h3><p id="draft-uploaded" class="small muted" data-i18n="savedDraft" hidden>Bestanden opgeslagen als concept. Stel hieronder de route in en maak de film.</p><label class="studio-capture-menu"><span data-i18n="captureDate">Opnamedatum</span> <small id="studio-capture-total"></small><select id="studio-capture-picker"></select></label><p id="gaia-depth-status" class="small muted" role="status" hidden></p><p id="render-choice" class="small muted"></p><p id="gaia-status" class="small muted"></p>
-        <button id="gaia-retry" type="button" class="subtle-button" data-i18n="gaiaRetry" hidden>Opnieuw meten met Gaia</button></div>
+        <button id="gaia-retry" type="button" class="subtle-button" data-i18n="gaiaRetry" hidden>Opnieuw meten met Gaia</button>
+      <nav class="studio-jumps" data-i18n-aria="studioTitle">
+        <a href="#studio-editor" data-i18n="studioEdit">Filminstellingen</a>
+        <a href="#versions-section" data-i18n="filmVersions">Filmversies</a>
+        <a href="#metadata-section" data-i18n="studioData">Objectgegevens</a>
+      </nav>
+      </div>
       <div class="studio-editor" id="studio-editor" hidden>
         <section class="focus-section">
           <h3 data-i18n="focusPoint">Zoompunt</h3>

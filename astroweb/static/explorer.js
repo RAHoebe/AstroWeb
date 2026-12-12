@@ -377,7 +377,7 @@ async function initialize(){
         loadImage(layers[name]).then(img=>{
           upload(i,texture,img);
           const key=name==='archiveMap'?'archive':'near';
-          detailReady[key]=true;
+          detailReady[key]=performance.now();
           stage.dataset[key+'Ready']='true';
           schedule();
         }).catch(()=>{});
@@ -429,8 +429,15 @@ async function initialize(){
       gl.uniform1i(loc.useEso,state.eso);
       gl.uniform1f(loc.photoFade,state.photoFade);
       const strength=Math.max(state.archiveOpacity,surveyStrength(state.field)*state.blend);
-      const survey=detailReady.archive?strength:0;
-      const close=detailReady.near?strength*(1-smooth((state.field/geometry.nearField-.64))):0;
+      const now=performance.now();
+      function weight(loaded){
+        if(!loaded)return 0;
+        const alpha=reduced.matches?1:smooth((now-loaded)/680);
+        if(alpha<1&&strength>0)schedule();
+        return alpha;
+      }
+      const survey=weight(detailReady.archive)*strength;
+      const close=weight(detailReady.near)*strength*(1-smooth(state.field/geometry.nearField-.64));
       const twilight=(flight||finishedFlight?0:state.blend)*(1-smooth((-angleAboveHorizon(sky.bodies[0].local)-1)/17));
       gl.uniform1f(loc.archiveFade,survey);
       gl.uniform1f(loc.nearFade,close);

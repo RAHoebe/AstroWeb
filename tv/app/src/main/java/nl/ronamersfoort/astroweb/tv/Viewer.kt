@@ -9,6 +9,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.*
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.layout.Layout
@@ -32,15 +33,14 @@ import kotlin.math.roundToInt
     var film by rememberSaveable { mutableStateOf(entry!="photo") }
     var turns by rememberSaveable(capture,film) { mutableIntStateOf(0) }
     var playing by rememberSaveable { mutableStateOf(true) }
-    var trips by rememberSaveable { mutableStateOf(entry=="trips" || entry=="skyjourney") }
-    var maps by rememberSaveable { mutableStateOf(entry in listOf("sky","polar","galaxy")) }
-    val mapsButton=remember { FocusRequester() }
-    val tripsButton = remember { FocusRequester() }
-    var explore by rememberSaveable { mutableStateOf(false) }
-    var observatory by rememberSaveable { mutableStateOf(entry in listOf("explorer","space","cosmic","mosaic","solar")) }
-    var observatoryMode by rememberSaveable { mutableStateOf(entry) }
-    val featureFocus=remember { listOf("explorer","space","cosmic","mosaic","solar").associateWith { FocusRequester() } }
-    val exploreButton=remember { FocusRequester() }
+    val position=rememberSaveable(capture) { mutableLongStateOf(0L) }
+    var section by rememberSaveable { mutableStateOf(when(entry) {
+        "trips","skyjourney","space","cosmic" -> "journeys"
+        "sky","polar","galaxy","explorer" -> "maps"
+        "mosaic","solar","discover","night" -> "details"
+        else -> ""
+    }) }
+    val sections=remember { listOf("journeys","maps","details").associateWith { FocusRequester() } }
     var choosingDate by remember { mutableStateOf(false) }
     var retry by remember { mutableIntStateOf(0) }
     var photo by remember(capture) { mutableStateOf<Photo?>(null) }
@@ -67,17 +67,14 @@ import kotlin.math.roundToInt
     }
     val p = photo
     val currentDate = remember { FocusRequester() }
-    LaunchedEffect(p, full, choosingDate, failed, trips, maps, explore, observatory) {
-        if (trips || maps || explore || observatory) return@LaunchedEffect
+    LaunchedEffect(p, full, choosingDate, failed, section) {
+        if (section.isNotEmpty() && !failed) return@LaunchedEffect
         if (p != null) {
             when {
                 full && film && p.film!=null -> canvas
                 full -> return@LaunchedEffect
                 choosingDate -> currentDate
-                focusReturn == "explore" -> exploreButton
-                focusReturn == "observatory" -> featureFocus[observatoryMode] ?: first
-                focusReturn == "maps" -> mapsButton
-                focusReturn == "trips" -> tripsButton
+                focusReturn in sections && (focusReturn!="maps" || p.maps) -> sections.getValue(focusReturn)
                 focusReturn == "full" -> fullButton
                 focusReturn == "dates" && p.captures.size > 1 -> dates
                 else -> first
@@ -88,25 +85,16 @@ import kotlin.math.roundToInt
         RemoteCanvas("photo.html",p.id,"photo",en,foreground=foreground,turns=turns,onRotate={ turns=(turns+1)%4 })
         return
     }
-    if (explore && p != null) {
-        RemoteCanvas("viewing.html",p.id,"explore",en,foreground=foreground) { focusReturn="explore";explore=false }
-        return
-    }
-    if (observatory && p != null) {
-        if(observatoryMode !in p.explorations) {
-            val context=LocalContext.current
-            LaunchedEffect(observatoryMode) {android.widget.Toast.makeText(context,if(en) "This view is unavailable for this capture" else "Deze weergave is niet beschikbaar voor deze opname",android.widget.Toast.LENGTH_LONG).show();focusReturn="first";observatory=false}
-            return
+    if (section.isNotEmpty() && p != null) {
+        fun returnToViewer() {
+            firstDestination=""
+            focusReturn=section
+            section=""
         }
-        RemoteCanvas("observatory.html",p.id,observatoryMode,en,foreground=foreground,openCapture={chosen->capture=chosen;observatory=false;film=false}) { focusReturn="observatory";observatory=false }
-        return
-    }
-    if (maps && p != null) {
-        Maps(p,en,foreground,firstDestination) { firstDestination="";focusReturn="maps"; maps=false }
-        return
-    }
-    if (trips && p != null) {
-        Travel(p,en,foreground,firstDestination=="skyjourney") { firstDestination="";focusReturn="trips"; trips=false }
+        when (section) {
+            "journeys" -> Travel(p,en,foreground,firstDestination,::returnToViewer)
+            else -> CaptureViews(p,en,foreground,section,firstDestination,::returnToViewer)
+        }
         return
     }
     Box(Modifier.fillMaxSize().background(Color.Black).onPreviewKeyEvent { e ->
@@ -130,7 +118,7 @@ import kotlin.math.roundToInt
             Column(Modifier.fillMaxSize()) {
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment=Alignment.Center) {
                     if (film && p.film != null) {
-                        Movie(p.film, playing, foreground, en,turns,p.name.get(en),{ playing=it })
+                        Movie(p.film, playing, foreground, en,turns,p.name.get(en),{ playing=it },position=position)
                     } else {
                         var attempt by remember(p.original) { mutableIntStateOf(0) }
                         key(p.original,attempt) {
@@ -147,9 +135,10 @@ import kotlin.math.roundToInt
                     }
                 }
                 if (!full) {
-                    Column(Modifier.fillMaxWidth().background(ink).padding(start=40.dp,end=40.dp,top=8.dp,bottom=14.dp)) {
+                    Column(Modifier.fillMaxWidth().background(Brush.horizontalGradient(listOf(surface,ink)))
+                        .padding(start=40.dp,end=40.dp,top=9.dp,bottom=14.dp)) {
                         Row(verticalAlignment=Alignment.CenterVertically) {
-                            Text(p.posterName(en),color=light,fontSize=21.sp)
+                            Text(p.posterName(en),Modifier.weight(1f,fill=false),color=light,fontSize=21.sp,maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                             Spacer(Modifier.width(14.dp))
                             Text(p.catalog.replace('_',' ')+"   ·   "+dateLabel(p.date,en),color=quiet,fontSize=14.sp)
                         }
@@ -167,14 +156,16 @@ import kotlin.math.roundToInt
                                 Action(if(en) "Photo" else "Foto",if(p.film==null) Modifier.focusRequester(first) else Modifier,!film || p.film==null,icon=R.drawable.ic_photo,compact=true) { film=false }
                                 if(film && p.film!=null) Action(if(playing) (if(en) "Pause" else "Pauze") else (if(en) "Play" else "Afspelen"),
                                     icon=if(playing) R.drawable.ic_pause else R.drawable.ic_play,compact=true) { playing=!playing }
-                                Action(if(en) "Journeys" else "Reizen", Modifier.focusRequester(tripsButton),icon=R.drawable.ic_route,compact=true) { trips=true }
-                                if (p.maps) Action(if(en) "Maps" else "Kaarten", Modifier.focusRequester(mapsButton),icon=R.drawable.ic_maps,compact=true) { maps=true }
-                                if (p.captures.size>1) Action(if(en) "Capture date" else "Opnamedatum",Modifier.focusRequester(dates),icon=R.drawable.ic_date,compact=true) { choosingDate=true }
-                                Action(if(en) "Explore" else "Verken", Modifier.focusRequester(exploreButton),icon=R.drawable.ic_explore,compact=true) { explore=true }
-                                for(feature in listOf("explorer","space","cosmic","mosaic","solar").filter { it in p.explorations }) {
-                                    val name=when(feature) {"explorer" -> if(en) "Explorer" else "Verkenner";"space" -> if(en) "Stars in 3D" else "Sterren in 3D";"cosmic" -> if(en) "Light journey" else "Lichtreis";"mosaic" -> if(en) "Mosaic" else "Mozaïek";else -> if(en) "Solar comparison" else "Zonvergelijking"}
-                                    Action(name,Modifier.focusRequester(featureFocus.getValue(feature)),icon=if(feature=="explorer") R.drawable.ic_maps else R.drawable.ic_star,compact=true) {observatoryMode=feature;observatory=true}
-                                }
+                                ActionGroupDivider()
+                                Action("Details", Modifier.focusRequester(sections.getValue("details")),
+                                    icon=R.drawable.ic_explore,compact=true) { section="details" }
+                                Action(if(en) "Journeys" else "Reizen", Modifier.focusRequester(sections.getValue("journeys")),
+                                    icon=R.drawable.ic_route,compact=true) { section="journeys" }
+                                if (p.maps) Action(if(en) "Maps" else "Kaarten", Modifier.focusRequester(sections.getValue("maps")),
+                                    icon=R.drawable.ic_maps,compact=true) { section="maps" }
+                                ActionGroupDivider()
+                                if (p.captures.size>1) Action(if(en) "Capture date" else "Opnamedatum",
+                                    Modifier.focusRequester(dates),icon=R.drawable.ic_date,compact=true) { choosingDate=true }
                                 Action(if(en) "Gallery" else "Galerij",icon=R.drawable.ic_gallery,compact=true) { gallery(capture) }
                                 Action(if(en) "Rotate 90°" else "Draai 90°",icon=R.drawable.ic_rotate,iconOnly=true,compact=true) { turns=(turns+1)%4 }
                                 Action(if(en) "Full screen" else "Volledig scherm",Modifier.focusRequester(fullButton),icon=R.drawable.ic_full,iconOnly=true,compact=true) { full=true }
@@ -201,6 +192,10 @@ import kotlin.math.roundToInt
             }.focusable())
         }
     }
+}
+
+@Composable private fun ActionGroupDivider() {
+    Box(Modifier.padding(horizontal=4.dp).width(1.dp).height(29.dp).background(quiet.copy(alpha=.28f)))
 }
 
 // Fit every available action on one row. The last two icon buttons stay at the
@@ -236,7 +231,7 @@ import kotlin.math.roundToInt
 }
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-@Composable internal fun Movie(url:String, playing:Boolean, foreground:Boolean, en:Boolean, turns:Int, title:String, setPlaying:(Boolean)->Unit, onFailure: (Boolean)->Unit = {}) {
+@Composable internal fun Movie(url:String, playing:Boolean, foreground:Boolean, en:Boolean, turns:Int, title:String, setPlaying:(Boolean)->Unit, position:MutableLongState?=null, onFailure: (Boolean)->Unit = {}) {
     val context=LocalContext.current
     var failed by remember(url) { mutableStateOf(false) }
     var buffering by remember(url) { mutableStateOf(true) }
@@ -255,8 +250,13 @@ import kotlin.math.roundToInt
             override fun onPlayerError(error: PlaybackException) { failed=true;buffering=false }
         }
         player.addListener(listener);player.repeatMode=Player.REPEAT_MODE_ONE
-        player.setMediaItem(MediaItem.fromUri(url));player.prepare()
-        onDispose { player.removeListener(listener);player.release() }
+        player.setMediaItem(MediaItem.fromUri(url),position?.longValue ?: 0L)
+        player.prepare()
+        onDispose {
+            if(player.playbackState!=Player.STATE_IDLE) position?.longValue=player.currentPosition
+            player.removeListener(listener)
+            player.release()
+        }
     }
     LaunchedEffect(player,playing,foreground) { player.playWhenReady=playing && foreground }
     AndroidView(factory={ ctx -> android.view.LayoutInflater.from(ctx).inflate(R.layout.movie_surface,null) as PlayerView },update={ it.player=player; it.resizeMode=androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT;it.keepScreenOn=playing && foreground && !failed },onRelease={it.player=null;it.keepScreenOn=false},modifier=Modifier.fillMaxSize().quarterTurns(turns - if(tall) 1 else 0))

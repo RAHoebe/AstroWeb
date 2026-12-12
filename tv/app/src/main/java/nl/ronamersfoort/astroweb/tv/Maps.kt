@@ -20,47 +20,77 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.tv.material3.Text
 
-private enum class Chart(val slug:String,val nl:String,val en:String) {
-    SKY("sky","Skykaart","Sky chart"), POLAR("polar","Poolkaart","Polar chart"), GALAXY("galaxy","Melkweg","Milky Way")
+private data class CaptureView(val slug:String, val title:String, val description:String, val icon:Int)
+
+private fun views(photo:Photo, maps:Boolean, en:Boolean) = buildList {
+    fun text(nl:String, english:String) = if(en) english else nl
+    if (maps) {
+        if ("explorer" in photo.explorations) add(CaptureView("explorer",text("Verkenner","Explorer"),
+            text("Vlieg vanaf de telescoop door het gouden kader naar je foto.","Fly from the telescope through the golden frame into your photograph."),R.drawable.ic_explore))
+        add(CaptureView("sky",text("Skykaart","Sky chart"),
+            text("Volg de hemel boven de opnamelocatie.","Follow the sky above the observing site."),R.drawable.ic_sky))
+        add(CaptureView("polar",text("Poolkaart","Polar chart"),
+            text("Vind het opnamekader tussen de sterrenbeelden.","Find the capture among the constellations."),R.drawable.ic_polar))
+        if (photo.milkyWay) add(CaptureView("galaxy",text("Melkweg","Milky Way"),
+            text("Bekijk de positie van het object van bovenaf.","See where the object lies in our galaxy."),R.drawable.ic_galaxy))
+    } else {
+        add(CaptureView("discover",text("Wat zie ik?","What am I seeing?"),
+            text("Bekijk de benoemde onderdelen van deze foto.","Explore the named features in this photograph."),R.drawable.ic_explore))
+        add(CaptureView("night",text("Opnamenacht en vanavond","Capture night and tonight"),
+            text("Vergelijk de baan van het object op beide nachten.","Compare the path of the object on both nights."),R.drawable.ic_date))
+        if ("mosaic" in photo.explorations) add(CaptureView("mosaic",text("Hemelmozaïek","Sky mosaic"),
+            text("Bekijk de overlappende opnamen als één geheel.","See overlapping captures in a single view."),R.drawable.ic_photo))
+        if ("solar" in photo.explorations) add(CaptureView("solar",text("Zonvergelijking","Solar comparison"),
+            text("Vergelijk je opname met beelden van de zonnesatelliet SDO.","Compare your capture with Solar Dynamics Observatory images."),R.drawable.ic_star))
+    }
 }
 
-@Composable internal fun Maps(photo: Photo,en: Boolean,foreground:Boolean,entry:String="maps",leave: ()->Unit) {
-    var selected by rememberSaveable(photo.id) { mutableStateOf(Chart.entries.firstOrNull { it.slug==entry && (it!=Chart.GALAXY || photo.milkyWay) } ?: Chart.SKY) }
-    var full by rememberSaveable(photo.id) { mutableStateOf(photo.maps && selected.slug==entry) }
-    val focus=remember { FocusRequester() }
+@Composable internal fun CaptureViews(photo:Photo,en:Boolean,foreground:Boolean,section:String,entry:String,leave:()->Unit) {
+    val maps=section=="maps"
+    val items=remember(photo,section,en) { views(photo,maps,en) }
+    var selected by rememberSaveable(photo.id,section) { mutableStateOf(items.find { it.slug==entry }?.slug ?: items.first().slug) }
+    var full by rememberSaveable(photo.id,section) { mutableStateOf(items.any { it.slug==entry }) }
+    val focus=remember(items) { items.associate { it.slug to FocusRequester() } }
+    val active=items.firstOrNull { it.slug==selected } ?: items.first()
     BackHandler { if(full) full=false else leave() }
     if(full) {
-        RemoteCanvas("map.html",photo.id,selected.slug,en,foreground=foreground)
+        val asset=when(active.slug){
+            "discover","night" -> "viewing.html"
+            "explorer","mosaic","solar" -> "observatory.html"
+            else -> "map.html"
+        }
+        RemoteCanvas(asset,photo.id,active.slug,en,foreground=foreground,leave={full=false})
         return
     }
     Box(Modifier.fillMaxSize()) {
         NebulaBackdrop(photo.poster)
-        Column(Modifier.fillMaxSize().padding(horizontal=42.dp,vertical=38.dp),verticalArrangement=Arrangement.Bottom) {
-            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                Glyph(R.drawable.ic_maps,coral,19.dp)
-                Text(if(en) "Maps" else "Kaarten",color=coral,fontSize=17.sp)
+        Column(Modifier.fillMaxSize().padding(horizontal=46.dp,vertical=36.dp),verticalArrangement=Arrangement.Bottom) {
+            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(9.dp)) {
+                Glyph(if(maps) R.drawable.ic_maps else R.drawable.ic_explore,coral,19.dp)
+                Text(if(maps) (if(en) "Maps" else "Kaarten") else "Details",color=coral,fontSize=16.sp)
+                Text("·  "+dateLabel(photo.date,en),color=quiet,fontSize=15.sp)
             }
             Spacer(Modifier.height(8.dp))
             Text(photo.posterName(en),color=light,fontSize=32.sp,lineHeight=36.sp)
-            Text(dateLabel(photo.date,en),color=quiet,fontSize=15.sp)
-            Spacer(Modifier.height(15.dp))
-            Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                for(chart in Chart.entries.filter { it != Chart.GALAXY || photo.milkyWay }) {
-                    val icon=when(chart) { Chart.SKY -> R.drawable.ic_sky; Chart.POLAR -> R.drawable.ic_polar; Chart.GALAXY -> R.drawable.ic_galaxy }
-                    Action(if(en) chart.en else chart.nl,if(chart==selected) Modifier.focusRequester(focus) else Modifier,icon=icon) {
-                        selected=chart;full=true
-                    }
+            Spacer(Modifier.height(10.dp))
+            Text(active.description,color=light,fontSize=16.sp,lineHeight=21.sp,minLines=2,maxLines=2)
+            Spacer(Modifier.height(8.dp))
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                for(item in items) {
+                    Action(item.title,Modifier.focusRequester(focus.getValue(item.slug))
+                        .onFocusChanged { if(it.isFocused) selected=item.slug },icon=item.icon) { selected=item.slug;full=true }
                 }
             }
         }
     }
-    LaunchedEffect(Unit) { focus.requestFocus() }
+    LaunchedEffect(Unit) { focus.getValue(active.slug).requestFocus() }
 }
 
 @SuppressLint("SetJavaScriptEnabled")
